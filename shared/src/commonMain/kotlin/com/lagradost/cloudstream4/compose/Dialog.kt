@@ -22,7 +22,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -155,7 +154,7 @@ fun <T> SingleSelectDialog(
         text = {
             LazyColumn {
                 entries.forEach { (key, value) ->
-                    item(key = key) {
+                    item(key = key, contentType = "selection_item") {
                         val isSelected = selected == key
                         SingleSelectionItem(
                             isSelected = isSelected,
@@ -352,10 +351,10 @@ fun <T> MultiSelectDialog(
     confirm: (Set<T>) -> Unit,
     iconProvider: (@Composable (key: T, value: String) -> Unit)? = null
 ) {
-    val selected = remember {
-        entries.keys
-            .filter { selectedKeys.contains(it) }
-            .toMutableStateList()
+    var selected by remember(selectedKeys) {
+        mutableStateOf(
+            entries.keys.filterTo(LinkedHashSet()) { it in selectedKeys }.toSet()
+        )
     }
 
     val selectedPainter = painterResource(Res.drawable.check)
@@ -371,7 +370,7 @@ fun <T> MultiSelectDialog(
         containerColor = containerColor,
         onDismissRequest = {
             if (confirmText == null) {
-                confirm(selected.toSet())
+                confirm(selected)
             } else {
                 dismiss()
             }
@@ -380,8 +379,8 @@ fun <T> MultiSelectDialog(
         text = {
             LazyColumn {
                 entries.forEach { (key, value) ->
-                    item(key = key) {
-                        val isSelected = selected.contains(key)
+                    item(key = key, contentType = "selection_item") {
+                        val isSelected = key in selected
                         SingleSelectionItem(
                             isSelected = isSelected,
                             key = key,
@@ -393,10 +392,10 @@ fun <T> MultiSelectDialog(
                                 end = confirmFocus
                             }
                         ) {
-                            if (isSelected) {
-                                selected.remove(key)
+                            selected = if (isSelected) {
+                                selected - key
                             } else {
-                                selected.add(key)
+                                selected + key
                             }
                         }
                     }
@@ -407,7 +406,7 @@ fun <T> MultiSelectDialog(
             if (confirmText != null) {
                 WhiteButton(
                     onClick = {
-                        confirm(selected.toSet())
+                        confirm(selected)
                     },
                     text = confirmText,
                     modifier = Modifier.focusRequester(confirmFocus)

@@ -614,12 +614,12 @@ object ExtensionsScreen : Screen {
                     up = topBarFocusRequester
                 },
         ) {
-            item(key = "header") {
+            item(key = "header", contentType = "search_header") {
                 Spacer(modifier = Modifier.height(MaterialTheme.padding.medium))
                 SettingsFragmentScreen.SettingsSearch(textState)
             }
             if (state.searchPlugins) {
-                item(key = "filter") {
+                item(key = "filter", contentType = "filter_row") {
                     Spacer(modifier = Modifier.height(MaterialTheme.padding.small))
 
                     /**
@@ -638,7 +638,11 @@ object ExtensionsScreen : Screen {
                     )
                 }
 
-                items(items = state.plugins.sorted, key = { uuid -> uuid }) { uuid ->
+                items(
+                    items = state.plugins.sorted,
+                    key = { uuid -> uuid },
+                    contentType = { "plugin" },
+                ) { uuid ->
                     val plugin = state.plugins[uuid]!!
                     val isHighlighted = uuid == highLight
                     CompositionLocalProvider(
@@ -756,12 +760,16 @@ object ExtensionsScreen : Screen {
                         }
                     }
                 } else {
-                    item(key = "items top padding") {
+                    item(key = "items top padding", contentType = "spacer") {
                         Spacer(modifier = Modifier.height(MaterialTheme.padding.small))
                     }
                 }
 
-                items(items = state.repositories.sorted, key = { uuid -> uuid }) { uuid ->
+                items(
+                    items = state.repositories.sorted,
+                    key = { uuid -> uuid },
+                    contentType = { "repository" },
+                ) { uuid ->
                     val repository = state.repositories[uuid]!!
                     val isHighlighted = uuid == highLight
                     val derivedState = state.plugins.state.repositories[uuid]
@@ -810,7 +818,7 @@ object ExtensionsScreen : Screen {
                 } else {
                     Modifier
                 }
-                item(key = text) {
+                item(key = text, contentType = "filter_chip") {
                     FilterSelection(
                         modifier = modifier,
                         filter = filter,

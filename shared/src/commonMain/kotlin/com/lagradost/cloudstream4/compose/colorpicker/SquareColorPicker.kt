@@ -1,6 +1,5 @@
 package com.lagradost.cloudstream4.compose.colorpicker
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitDragOrCancellation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -13,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.pointerInput
@@ -60,7 +60,7 @@ fun SquareColorPicker(
     val currentOnColorChangeFinished by rememberUpdatedState(onColorChangeFinished)
 
     Box {
-        Canvas(
+        Box(
             modifier = modifier
                 .size(ColorPickerDefaults.ComponentSize)
                 .onSizeChanged { size = it }
@@ -103,19 +103,22 @@ fun SquareColorPicker(
                 }
                 .clip(shape)
                 .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-        ) {
-            val saturationBrush = Brush.verticalGradient(listOf(Color.Transparent, Color.Black))
-            val hueBrush = Brush.horizontalGradient(
-                listOf(
-                    Color.Transparent,
-                    Color.hsv(currentColor().hue, 1f, 1f)
-                )
-            )
-
-            drawRect(Color.White)
-            drawRect(hueBrush)
-            drawRect(saturationBrush)
-        }
+                .drawWithCache {
+                    val saturationBrush = Brush.verticalGradient(listOf(Color.Transparent, Color.Black))
+                    val hueColor = Color.hsv(currentColor().hue, 1f, 1f)
+                    val hueBrush = Brush.horizontalGradient(
+                        listOf(
+                            hueColor.copy(alpha = 0f),
+                            hueColor
+                        )
+                    )
+                    onDrawBehind {
+                        drawRect(Color.White)
+                        drawRect(hueBrush)
+                        drawRect(saturationBrush)
+                    }
+                }
+        )
 
         Box(
             modifier = Modifier.offset {

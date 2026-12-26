@@ -148,8 +148,9 @@ fun CircularColorPicker(
                         )
                     }
                 )
+                val centerColor = Color.hsv(0f, 0f, v)
                 val saturationBrush = Brush.radialGradient(
-                    listOf(Color.hsv(0f, 0f, v), Color.Transparent)
+                    listOf(centerColor, centerColor.copy(alpha = 0f))
                 )
 
                 onDrawBehind {

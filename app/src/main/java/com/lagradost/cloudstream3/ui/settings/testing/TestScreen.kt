@@ -224,17 +224,18 @@ object TestScreen : Screen {
             modifier = modifier,
             contentPadding = contentPadding,
         ) {
-            item(key = "header") {
+            item(key = "header", contentType = "provider_header") {
                 ProviderHeader(onAction = onAction)
             }
 
-            item(key = "filter") {
+            item(key = "filter", contentType = "filter_row") {
                 FilterRow(state = state, onAction = onAction)
             }
 
             items(
                 items = state.items.sorted,
-                key = { api -> api }
+                key = { api -> api },
+                contentType = { "test_result" },
             ) { uuid ->
                 val result = state.items.data[uuid]!!
 
@@ -325,7 +326,7 @@ object TestScreen : Screen {
                         end = confirmFocus
                     }
                 ) {
-                    item(key = "loading header") {
+                    item(key = "loading header", contentType = "loading_header") {
                         if (result.isLoading) {
                             LinearProgressIndicator(
                                 modifier = Modifier.fillMaxWidth(),
@@ -341,7 +342,11 @@ object TestScreen : Screen {
                             )
                         }
                     }
-                    items(items = result.log, key = { item -> item.uuid }) { item ->
+                    items(
+                        items = result.log,
+                        key = { item -> item.uuid },
+                        contentType = { "log_item" },
+                    ) { item ->
                         LogItem(item, modifier = Modifier.focusProperties {
                             start = dismissFocus
                             end = confirmFocus

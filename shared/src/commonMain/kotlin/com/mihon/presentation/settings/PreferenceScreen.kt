@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,7 +30,7 @@ fun PreferenceScreen(
     val state = rememberLazyListState()
     val highlightKey = SearchableSettings.highlightKey
     if (highlightKey != null) {
-        LaunchedEffect(Unit) {
+        LaunchedEffect(highlightKey) {
             val i = items.findHighlightedIndex(highlightKey)
             if (i >= 0) {
                 delay(0.5.seconds)
@@ -51,18 +51,22 @@ fun PreferenceScreen(
                 is Preference.PreferenceGroup -> {
                     if (!preference.enabled) return@fastForEachIndexed
 
-                    item {
+                    item(key = "group_header_${i}_${preference.title}", contentType = "group_header") {
                         Column {
                             PreferenceGroupHeader(title = preference.title)
                         }
                     }
-                    items(preference.preferenceItems) { item ->
+                    itemsIndexed(
+                        items = preference.preferenceItems,
+                        key = { idx, item -> "group_${i}_item_${idx}_${item.title}" },
+                        contentType = { _, item -> item::class },
+                    ) { _, item ->
                         PreferenceItem(
                             item = item,
                             highlightKey = highlightKey,
                         )
                     }
-                    item {
+                    item(key = "group_spacer_$i", contentType = "group_spacer") {
                         if (i < items.lastIndex) {
                             Spacer(modifier = Modifier.height(12.dp))
                         }
@@ -70,7 +74,10 @@ fun PreferenceScreen(
                 }
 
                 // Create Preference Item
-                is Preference.PreferenceItem<*, *> -> item {
+                is Preference.PreferenceItem<*, *> -> item(
+                    key = "item_${i}_${preference.title}",
+                    contentType = preference::class,
+                ) {
                     PreferenceItem(
                         item = preference,
                         highlightKey = highlightKey,

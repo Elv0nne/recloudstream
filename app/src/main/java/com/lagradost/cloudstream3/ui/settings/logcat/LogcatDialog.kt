@@ -96,7 +96,11 @@ fun LogcatDialog(dismiss: () -> Unit) {
                     end = confirmFocus
                 }
             ) {
-                items(items = list.value, key = { item -> item.uuid }) { item ->
+                items(
+                    items = list.value,
+                    key = { item -> item.uuid },
+                    contentType = { "logcat_item" },
+                ) { item ->
                     LogcatItem(item, modifier = Modifier.focusProperties {
                         start = dismissFocus
                         end = confirmFocus
