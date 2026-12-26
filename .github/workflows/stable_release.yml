@@ -87,13 +87,19 @@ jobs:
         MAL_KEY: ${{ secrets.MAL_KEY }}
         ANILIST_KEY: ${{ secrets.ANILIST_KEY }}
 
+    - name: Read app version
+      id: version
+      run: |
+        VERSION_NAME=$(grep -E '^versionName[[:space:]]*=' gradle/libs.versions.toml | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+        echo "Read versionName: $VERSION_NAME"
+        echo "name=$VERSION_NAME" >> $GITHUB_OUTPUT
+
     - name: Create GitHub Release
       uses: softprops/action-gh-release@v2
       with:
         files: app/build/outputs/apk/stable/release/*.apk
-        # Uses the pushed tag name (e.g. "v4.9.0") as the release name
-        # when triggered by a tag push. Falls back to a manual run name
-        # when triggered via workflow_dispatch.
-        name: ${{ github.ref_type == 'tag' && github.ref_name || format('Manual build {0}', github.run_number) }}
-        tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('manual-{0}', github.run_number) }}
+        # Uses the pushed tag name (e.g. "v4.9.1") when triggered by a tag push.
+        # Falls back to versionName from gradle/libs.versions.toml on workflow_dispatch.
+        name: ${{ steps.version.outputs.name }}
+        tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', steps.version.outputs.name) }}
         prerelease: false
