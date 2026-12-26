@@ -103,7 +103,6 @@ open class ParentItemAdapter(
             val currentAdapter = homeChildRecyclerview.adapter as? HomeChildItemAdapter
             if (currentAdapter == null) {
                 homeChildRecyclerview.setRecycledViewPool(HomeChildItemAdapter.sharedPool)
-                homeChildRecyclerview.setHasFixedSize(true)
                 if (isLayout(TV)) {
                     homeChildRecyclerview.itemAnimator = null
                 }
