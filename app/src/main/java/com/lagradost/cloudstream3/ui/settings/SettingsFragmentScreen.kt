@@ -223,9 +223,10 @@ object SettingsFragmentScreen : Screen {
             Column(modifier = Modifier.verticalScroll(outerListState)) {
                 Spacer(modifier = Modifier.height(MaterialTheme.padding.small))
 
-                val default = DataStoreHelper.getDefaultAccount(
-                    LocalContext.current
-                )
+                val context = LocalContext.current
+                val default = remember(context) {
+                    DataStoreHelper.getDefaultAccount(context)
+                }
                 val flow by DataStoreHelper.selectedAccountNumberFlow.collectAsState()
                 val account = remember(flow) {
                     DataStoreHelper.getCurrentAccount() ?: default

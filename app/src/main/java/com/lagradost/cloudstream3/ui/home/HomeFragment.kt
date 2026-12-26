@@ -697,8 +697,8 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 homeViewModel, accountViewModel
             )
             homeMasterRecycler.setRecycledViewPool(ParentItemAdapter.sharedPool)
+            homeMasterRecycler.itemAnimator = null
             if (isLayout(TV)) {
-                homeMasterRecycler.itemAnimator = null
                 homeMasterRecycler.setItemViewCacheSize(4)
             }
             homeMasterRecycler.adapter = homeMasterAdapter
@@ -779,10 +779,10 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                             view.getLocationInWindow(headerLoc)
                             val ty = headerLoc[1].toFloat() - headerOffsetPx
                             if (!scrollParent.isVisible) scrollParent.isVisible = true
-                            scrollParent.translationY = ty
+                            if (scrollParent.translationY != ty) scrollParent.translationY = ty
 
                             // Move the TV layout real time clock out of the way too
-                            if (isLayout(TV) && binding.homeClock.isVisible) {
+                            if (isLayout(TV) && binding.homeClock.isVisible && binding.homeClock.translationY != ty) {
                                 binding.homeClock.translationY = ty
                             }
                         }

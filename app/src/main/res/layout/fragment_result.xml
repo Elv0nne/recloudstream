@@ -952,6 +952,7 @@
                                 android:layout_marginTop="0dp"
                                 android:clipToPadding="false"
                                 android:descendantFocusability="afterDescendants"
+                                android:nestedScrollingEnabled="false"
                                 android:paddingBottom="100dp"
                                 app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
                                 tools:listitem="@layout/result_episode" />

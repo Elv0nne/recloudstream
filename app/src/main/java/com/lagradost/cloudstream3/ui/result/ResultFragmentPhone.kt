@@ -527,8 +527,11 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 this.orientation = RecyclerView.HORIZONTAL
             }*/
             resultCastItems.setRecycledViewPool(ActorAdaptor.sharedPool)
+            resultCastItems.itemAnimator = null
             resultCastItems.adapter = ActorAdaptor()
             resultEpisodes.setRecycledViewPool(EpisodeAdapter.sharedPool)
+            resultEpisodes.itemAnimator = null
+            resultEpisodes.isNestedScrollingEnabled = false
             resultEpisodes.adapter =
                 EpisodeAdapter(
                     api?.hasDownloadSupport == true,
@@ -809,7 +812,13 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         observeNullable(viewModel.episodes) { episodes ->
             resultBinding?.apply {
                 // no failure?
-                resultEpisodeLoading.isVisible = episodes is Resource.Loading
+                val isEpisodesLoading = episodes is Resource.Loading
+                resultEpisodeLoading.isVisible = isEpisodesLoading
+                if (isEpisodesLoading) {
+                    resultEpisodeLoading.startShimmer()
+                } else {
+                    resultEpisodeLoading.stopShimmer()
+                }
                 resultEpisodes.isVisible = episodes is Resource.Success
                 resultBatchDownloadButton.isVisible =
                     episodes is Resource.Success && episodes.value.isNotEmpty()
@@ -1055,7 +1064,13 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 binding.resultBookmarkFab.isVisible = data is Resource.Success
                 resultFinishLoading.isVisible = data is Resource.Success
 
-                resultLoading.isVisible = data is Resource.Loading
+                val isDataLoading = data is Resource.Loading
+                resultLoading.isVisible = isDataLoading
+                if (isDataLoading) {
+                    resultLoading.startShimmer()
+                } else {
+                    resultLoading.stopShimmer()
+                }
 
                 resultLoadingError.isVisible = data is Resource.Failure
                 resultErrorText.isVisible = data is Resource.Failure

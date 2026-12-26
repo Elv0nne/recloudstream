@@ -7,13 +7,23 @@ import androidx.compose.ui.platform.LocalContext
 import com.mihon.common.preference.AndroidPreferenceStore
 
 
+private val appSettingsLock = Any()
+
+@Volatile
+private var cachedAppSettings: AppSettings? = null
+
 @Composable
-actual fun rememberAppSettings() : AppSettings {
+actual fun rememberAppSettings(): AppSettings {
     val context = LocalContext.current
-    val value = remember(context) { AppSettings(context) }
-    return value
+    val appContext = context.applicationContext ?: context
+    return remember(appContext) { AppSettings(appContext) }
 }
 
-fun AppSettings(context: Context) : AppSettings {
-    return AppSettings(preferences = AndroidPreferenceStore(context))
+fun AppSettings(context: Context): AppSettings {
+    val appContext = context.applicationContext ?: context
+    return cachedAppSettings ?: synchronized(appSettingsLock) {
+        cachedAppSettings ?: AppSettings(
+            preferences = AndroidPreferenceStore(appContext)
+        ).also { cachedAppSettings = it }
+    }
 }

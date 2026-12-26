@@ -99,13 +99,12 @@ open class ParentItemAdapter(
         val binding = holder.view
         if (binding !is HomepageParentBinding) return
         val info = item.list
+        val parentHolder = holder as? ParentItemHolder
         binding.apply {
             val currentAdapter = homeChildRecyclerview.adapter as? HomeChildItemAdapter
             if (currentAdapter == null) {
                 homeChildRecyclerview.setRecycledViewPool(HomeChildItemAdapter.sharedPool)
-                if (isLayout(TV)) {
-                    homeChildRecyclerview.itemAnimator = null
-                }
+                homeChildRecyclerview.itemAnimator = null
                 homeChildRecyclerview.adapter = HomeChildItemAdapter(
                     id = id + position + 100,
                     clickCallback = clickCallback,
@@ -117,13 +116,21 @@ open class ParentItemAdapter(
                     submitList(item.list.list)
                 }
             } else {
+                val isSameRow = parentHolder?.currentListName == info.name
+                val isSameOrientation = currentAdapter.isHorizontal == info.isHorizontalImages
                 currentAdapter.apply {
                     isHorizontal = info.isHorizontalImages
                     hasNext = item.hasNext
                     this.clickCallback = this@ParentItemAdapter.clickCallback
                     nextFocusUp = homeChildRecyclerview.nextFocusUpId
                     nextFocusDown = homeChildRecyclerview.nextFocusDownId
-                    submitIncomparableList(item.list.list)
+                    if (immutableCurrentList != item.list.list || !isSameOrientation) {
+                        if (isSameRow && isSameOrientation) {
+                            submitList(item.list.list)
+                        } else {
+                            submitIncomparableList(item.list.list)
+                        }
+                    }
                 }
             }
 
@@ -134,7 +141,6 @@ open class ParentItemAdapter(
             )
             homeChildMoreInfo.text = info.name
 
-            val parentHolder = holder as? ParentItemHolder
             if (parentHolder != null) {
                 parentHolder.currentListName = info.name
                 parentHolder.expandCount = 0

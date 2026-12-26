@@ -505,6 +505,7 @@ class HomeParentItemAdapterPreview(
 
         fun onViewDetachedFromWindow() {
             previewViewpager.unregisterOnPageChangeCallback(previewCallback)
+            homePreviewShimmer?.stopShimmer()
         }
 
         private val toggleList = listOf<Pair<Chip, WatchType>>(
@@ -524,13 +525,11 @@ class HomeParentItemAdapterPreview(
 
             previewViewpager.adapter = previewAdapter
             resumeRecyclerView.setRecycledViewPool(HomeChildItemAdapter.sharedPool)
+            resumeRecyclerView.itemAnimator = null
             resumeRecyclerView.adapter = resumeAdapter
             bookmarkRecyclerView.setRecycledViewPool(HomeChildItemAdapter.sharedPool)
+            bookmarkRecyclerView.itemAnimator = null
             bookmarkRecyclerView.adapter = bookmarkAdapter
-            if (isLayout(TV)) {
-                resumeRecyclerView.itemAnimator = null
-                bookmarkRecyclerView.itemAnimator = null
-            }
 
             resumeRecyclerView.setLinearListLayout(
                 nextLeft = R.id.nav_rail_view,
@@ -811,6 +810,9 @@ class HomeParentItemAdapterPreview(
 
         fun onViewAttachedToWindow() {
             previewViewpager.registerOnPageChangeCallback(previewCallback)
+            if (lastPreviewResource is Resource.Loading) {
+                homePreviewShimmer?.startShimmer()
+            }
 
             previewViewpager.apply {
                 observe(viewModel.preview) {

@@ -78,7 +78,16 @@ object ImageLoader {
             /** Pass interceptors with care, unnecessary passing tokens to servers
             or image hosting services causes unauthorized exceptions **/
             .components {
-                add(OkHttpNetworkFetcherFactory(callFactory = { buildDefaultClient(context) }))
+                // Disable OkHttp's shared http_cache for image fetches so posters aren't
+                // double-written to both http_cache (50 MB) and Coil's cs3_image_cache (512 MB).
+                val imageCallFactory by lazy {
+                    buildDefaultClient(context).newBuilder().cache(null).build()
+                }
+                add(
+                    OkHttpNetworkFetcherFactory(
+                        callFactory = { imageCallFactory }
+                    )
+                )
                 if (isBrokenHardware) {
                     add(BitmapFactoryDecoder.Factory())
                 } // sw decoder
@@ -116,12 +125,15 @@ object ImageLoader {
         headers: Map<String, String>? = null,
         builder: ImageRequest.Builder.() -> Unit = {} // for placeholder, error & transformations
     ) {
-        // clear image to avoid loading & flickering issue at fast scrolling (~recycler view/lazy column)
-        this.dispose()
-        if (imageData == null) return
+        if (imageData == null) {
+            this.dispose()
+            return
+        }
         // setImageResource is better than coil3 on resources due to attr
         if (imageData is Int) {
-            this.setImageResource(imageData); return
+            this.dispose()
+            this.setImageResource(imageData)
+            return
         }
         // headers can be overridden by extensions.
         val resolvedHeaders = if (headers.isNullOrEmpty()) {

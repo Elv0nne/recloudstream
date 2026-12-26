@@ -176,5 +176,6 @@ sealed class Preference {
 @Composable
 fun <T> PreferenceData<T>.collectAsState(): State<T> {
     val flow = remember(this) { changes() }
-    return flow.collectAsState(initial = get())
+    val initial = remember(this) { get() }
+    return flow.collectAsState(initial = initial)
 }

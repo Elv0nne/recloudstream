@@ -121,6 +121,7 @@ class EpisodeAdapter(
 
         when (val binding = holder.view) {
             is ResultEpisodeLargeBinding -> {
+                binding.episodePoster.tag = null
                 clearImage(binding.episodePoster)
             }
         }
@@ -263,6 +264,8 @@ class EpisodeAdapter(
                         }
                     }
 
+                    val boundEpisodeId = item.id
+                    episodePoster.tag = boundEpisodeId
                     val posterVisible = !item.poster.isNullOrBlank()
                     if (posterVisible) {
                         val isUpcoming = item.airDate != null && unixTimeMS < item.airDate
@@ -272,8 +275,10 @@ class EpisodeAdapter(
                                     // If the poster has an url, but it is faulty then
                                     // we use the episodeUpcomingIcon if it is an upcoming episode
                                     main {
-                                        // Make sure it is on the main thread
-                                        episodeUpcomingIcon.isVisible = true
+                                        // Make sure it is on the main thread and still bound to this episode
+                                        if (episodePoster.tag == boundEpisodeId) {
+                                            episodeUpcomingIcon.isVisible = true
+                                        }
                                     }
 
                                     null // We only care about the runnable
@@ -299,6 +304,7 @@ class EpisodeAdapter(
                     episodeDescript.apply {
                         text = item.description.html()
                         isGone = text.isNullOrBlank()
+                        maxLines = 4
 
                         var isExpanded = false
                         setOnClickListener {

@@ -13,7 +13,6 @@ import androidx.recyclerview.widget.RecyclerView.ViewHolder
 import androidx.viewbinding.ViewBinding
 import coil3.dispose
 import java.util.WeakHashMap
-import java.util.concurrent.CopyOnWriteArrayList
 
 open class ViewHolderState<T>(val view: ViewBinding) : ViewHolder(view.root) {
     open fun save(): T? = null
@@ -132,7 +131,7 @@ abstract class BaseAdapter<
         if (list.isNullOrEmpty()) {
             mDiffer.submitList(null, commitCallback) // It is "faster" to submit null than emptyList()
         } else {
-            mDiffer.submitList(CopyOnWriteArrayList(list), commitCallback)
+            mDiffer.submitList(ArrayList(list), commitCallback)
         }
     }
 

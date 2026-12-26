@@ -172,9 +172,11 @@ object SubtitlesScreen : SearchableSettings {
     @OptIn(UnstableApi::class)
     @Composable
     override fun getPreferences(): List<Preference> {
-        val store = StatePreferenceStore(subtitleStyleState)
-        val dataStore = DataPreferenceStore(LocalContext.current)
-        val androidStore = AndroidPreferenceStore(LocalContext.current)
+        val context = LocalContext.current
+        val appContext = context.applicationContext ?: context
+        val store = remember(subtitleStyleState) { StatePreferenceStore(subtitleStyleState) }
+        val dataStore = remember(appContext) { DataPreferenceStore(appContext) }
+        val androidStore = remember(appContext) { AndroidPreferenceStore(appContext) }
 
         val subtitlesFilterSubLang = androidStore.getBoolean("filter_sub_lang_key", false)
         val autoSelectSubtitles = dataStore.getString(SUBTITLE_AUTO_SELECT_KEY, "en")

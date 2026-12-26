@@ -110,15 +110,23 @@ object SettingsGeneralScreen : SearchableSettings {
         }
 
         val default = AllLanguagesName to stringResource(R.string.all_languages_preference)
-        val languages = APIHolder.apis.withLock {
-            APIHolder.apis.map { api -> api.lang }.distinct()
-        }.sortedBy { fromTagToLanguageName(it) ?: it }
+        val appLanguageEntries = remember {
+            appLanguages.associate { (name, code) -> (code to (name to code).nameNextToFlagEmoji()) }
+        }
+        val providerLanguageEntries = remember(default) {
+            val languages = APIHolder.apis.withLock {
+                APIHolder.apis.map { api -> api.lang }.distinct()
+            }.sortedBy { fromTagToLanguageName(it) ?: it }
+            mapOf(default) + languages.associateWith { lang ->
+                (getNameNextToFlagEmoji(lang) ?: lang)
+            }
+        }
 
         return persistentListOf(
             Preference.PreferenceGroup(title = stringResource(R.string.extension_language), preferenceItems = persistentListOf(
                 Preference.PreferenceItem.ListPreference(
                     preference = settings.general.locale,
-                    entries = appLanguages.associate { (name, code) -> (code to (name to code).nameNextToFlagEmoji()) },
+                    entries = appLanguageEntries,
                     title = stringResource(R.string.app_language),
                     icon = painterResource(R.drawable.language_korean_latin_24px),
                     onValueChanged = { value ->
@@ -131,11 +139,7 @@ object SettingsGeneralScreen : SearchableSettings {
                 Preference.PreferenceItem.MultiSelectListPreference(
                     title = stringResource(R.string.provider_lang_settings),
                     icon = painterResource(R.drawable.plugin_lang),
-                    entries = mapOf(default) + languages.associateWith { lang ->
-                        (getNameNextToFlagEmoji(
-                            lang
-                        ) ?: lang)
-                    },
+                    entries = providerLanguageEntries,
                     preference = settings.provider.extensionLanguages
                 ),
                 Preference.PreferenceItem.MultiSelectListPreference(

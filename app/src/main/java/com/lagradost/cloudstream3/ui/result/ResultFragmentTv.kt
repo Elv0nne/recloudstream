@@ -404,15 +404,13 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
             resultRangeSelection.setAdapter()
             resultDubSelection.setAdapter()
             resultRecommendationsFilterSelection.setAdapter()
-            if (isLayout(TV)) {
-                resultEpisodes.itemAnimator = null
-                resultRecommendationsList.itemAnimator = null
-                resultCastItems.itemAnimator = null
-                resultSeasonSelection.itemAnimator = null
-                resultRangeSelection.itemAnimator = null
-                resultDubSelection.itemAnimator = null
-                resultRecommendationsFilterSelection.itemAnimator = null
-            }
+            resultEpisodes.itemAnimator = null
+            resultRecommendationsList.itemAnimator = null
+            resultCastItems.itemAnimator = null
+            resultSeasonSelection.itemAnimator = null
+            resultRangeSelection.itemAnimator = null
+            resultDubSelection.itemAnimator = null
+            resultRecommendationsFilterSelection.itemAnimator = null
 
             resultCastItems.setOnFocusChangeListener { _, hasFocus ->
                 // Always escape focus
@@ -964,7 +962,13 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
 
                 resultFinishLoading.isVisible = data is Resource.Success
 
-                resultLoading.isVisible = data is Resource.Loading
+                val isDataLoading = data is Resource.Loading
+                resultLoading.isVisible = isDataLoading
+                if (isDataLoading) {
+                    resultLoading.startShimmer()
+                } else {
+                    resultLoading.stopShimmer()
+                }
 
                 resultLoadingError.isVisible = data is Resource.Failure
                 //resultReloadConnectionOpenInBrowser.isVisible = data is Resource.Failure

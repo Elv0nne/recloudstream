@@ -733,6 +733,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         this.sendBroadcast(broadcastIntent)
         afterPluginsLoadedEvent -= ::onAllPluginsLoaded
         detachBackPressedCallback("MainActivityDefault")
+        TvFocus.clearIfMatches(tvFocusOutlineView)
+        tvFocusOutlineView = null
         super.onDestroy()
     }
 
@@ -912,6 +914,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
     }
 
     var binding: ActivityMainBinding? = null
+    private var tvFocusOutlineView: View? = null
 
     object TvFocus {
         data class FocusTarget(
@@ -938,19 +941,21 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
         var focusOutline: WeakReference<View> = WeakReference(null)
         var lastFocus: WeakReference<View> = WeakReference(null)
+        private val locationOut = IntArray(2)
+        private val snapHelper = LinearSnapHelper()
+        private var pendingFocusRunnable: Runnable? = null
+        private var pendingLayoutRunnable: Runnable? = null
         private val layoutListener: View.OnLayoutChangeListener =
             View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-                // shitty fix for layouts
-                lastFocus.get()?.apply {
-                    updateFocusView(
-                        this, same = true
-                    )
-                    postDelayed({
-                        updateFocusView(
-                            lastFocus.get(), same = false
-                        )
-                    }, 300)
+                val target = lastFocus.get() ?: return@OnLayoutChangeListener
+                val outline = focusOutline.get() ?: return@OnLayoutChangeListener
+                updateFocusView(target, same = true)
+                pendingLayoutRunnable?.let(outline::removeCallbacks)
+                val runnable = Runnable {
+                    updateFocusView(lastFocus.get(), same = true)
                 }
+                pendingLayoutRunnable = runnable
+                outline.postDelayed(runnable, 300)
             }
         private val attachListener: View.OnAttachStateChangeListener =
             object : View.OnAttachStateChangeListener {
@@ -973,14 +978,19 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
         private fun setTargetPosition(target: FocusTarget) {
             focusOutline.get()?.apply {
-                layoutParams = layoutParams?.apply {
-                    width = target.width
-                    height = target.height
+                val lp = layoutParams
+                if (lp != null && (lp.width != target.width || lp.height != target.height)) {
+                    lp.width = target.width
+                    lp.height = target.height
+                    layoutParams = lp
                 }
 
-                translationX = target.x
-                translationY = target.y
-                bringToFront()
+                if (translationX != target.x) translationX = target.x
+                if (translationY != target.y) translationY = target.y
+                val parentGroup = parent as? ViewGroup
+                if (parentGroup != null && parentGroup.getChildAt(parentGroup.childCount - 1) !== this) {
+                    bringToFront()
+                }
             }
         }
 
@@ -1005,6 +1015,24 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         }
 
         @MainThread
+        fun clearIfMatches(outline: View?) {
+            if (outline == null || focusOutline.get() !== outline) return
+            pendingFocusRunnable?.let(outline::removeCallbacks)
+            pendingLayoutRunnable?.let(outline::removeCallbacks)
+            pendingFocusRunnable = null
+            pendingLayoutRunnable = null
+            animator?.cancel()
+            animator = null
+            lastFocus.get()?.let { lastView ->
+                lastView.removeOnLayoutChangeListener(layoutListener)
+                lastView.removeOnAttachStateChangeListener(attachListener)
+                (lastView.parent as? RecyclerView)?.removeOnLayoutChangeListener(layoutListener)
+            }
+            lastFocus.clear()
+            focusOutline.clear()
+        }
+
+        @MainThread
         fun updateFocusView(newFocus: View?, same: Boolean = false) {
             val focusOutline = focusOutline.get() ?: return
             val lastView = lastFocus.get()
@@ -1024,15 +1052,21 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 newFocus != null && newFocus.measuredHeight > 0 && newFocus.measuredWidth > 0 && newFocus.isShown && newFocus.tag != "tv_no_focus_tag"
             focusOutline.isVisible = visible
 
-            if (newFocus != null) {
+            if (newFocus == null) {
+                pendingFocusRunnable?.let(focusOutline::removeCallbacks)
+                pendingLayoutRunnable?.let(focusOutline::removeCallbacks)
+                pendingFocusRunnable = null
+                pendingLayoutRunnable = null
+                animator?.cancel()
+            } else {
                 lastFocus = WeakReference(newFocus)
                 val parent = newFocus.parent
                 var targetDx = 0
-                if (parent is RecyclerView) {
+                if (!same && parent is RecyclerView) {
                     val layoutManager = parent.layoutManager
                     if (layoutManager is LinearListLayout && layoutManager.orientation == LinearLayoutManager.HORIZONTAL) {
                         val dx =
-                            LinearSnapHelper().calculateDistanceToFinalSnap(layoutManager, newFocus)
+                            snapHelper.calculateDistanceToFinalSnap(layoutManager, newFocus)
                                 ?.get(0)
 
                         if (dx != null) {
@@ -1060,7 +1094,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                                         // this is very fucked but because it is a protected method to
                                         // be able to compute the scroll I use reflection, scroll, then
                                         // scroll back, then smooth scroll and set the no move
-                                        val out = IntArray(2)
+                                        val out = locationOut
                                         smoothScroll.invoke(parent, rdx, 0, out)
                                         val scrolledX = out[0]
                                         if (abs(scrolledX) <= 0) { // newFocus.measuredWidth*2
@@ -1077,9 +1111,9 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                     }
                 }
 
-                val out = IntArray(2)
-                newFocus.getLocationInWindow(out)
-                val (screenX, screenY) = out
+                newFocus.getLocationInWindow(locationOut)
+                val screenX = locationOut[0]
+                val screenY = locationOut[1]
                 var (x, y) = screenX.toFloat() to screenY.toFloat()
                 val (currentX, currentY) = focusOutline.translationX to focusOutline.translationY
 
@@ -1099,6 +1133,12 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                     }
                     newFocus.addOnLayoutChangeListener(layoutListener)
                     newFocus.addOnAttachStateChangeListener(attachListener)
+                }
+                if (!focusOutline.isVisible) {
+                    animator?.cancel()
+                    pendingFocusRunnable?.let(focusOutline::removeCallbacks)
+                    pendingFocusRunnable = null
+                    return
                 }
                 val start = FocusTarget(
                     x = currentX,
@@ -1136,8 +1176,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 last = start
                 current = end
 
-                // if previously gone, then tp
-                if (wasGone) {
+                // if previously gone or tracking scroll/layout on the same focused view, snap directly
+                if (wasGone || same) {
                     setTargetPosition(current)
                     return
                 }
@@ -1156,9 +1196,12 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
                 // post check
                 if (!same) {
-                    newFocus.postDelayed({
+                    pendingFocusRunnable?.let(focusOutline::removeCallbacks)
+                    val runnable = Runnable {
                         updateFocusView(lastFocus.get(), same = true)
-                    }, 200)
+                    }
+                    pendingFocusRunnable = runnable
+                    focusOutline.postDelayed(runnable, 200)
                 }
 
                 /*
@@ -1244,6 +1287,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 setContentView(newLocalBinding.root)
 
                 if (isLayout(TV) && ANIMATED_OUTLINE) {
+                    tvFocusOutlineView = newLocalBinding.focusOutline
                     TvFocus.focusOutline = WeakReference(newLocalBinding.focusOutline)
                     newLocalBinding.root.viewTreeObserver.addOnScrollChangedListener {
                         TvFocus.updateFocusView(TvFocus.lastFocus.get(), same = true)

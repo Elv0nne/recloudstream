@@ -3,13 +3,28 @@ package com.mihon.common.preference
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.preference.PreferenceManager
-import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 
 class AndroidPreferenceStore(private val sharedPreferences: SharedPreferences) : PreferenceStore {
     constructor(context: Context) : this(PreferenceManager.getDefaultSharedPreferences(context))
 
-    private val keyFlow = sharedPreferences.keyFlow
+    private val _keyFlow = MutableSharedFlow<String?>(
+        extraBufferCapacity = 64,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    private val keyFlow: Flow<String?> = _keyFlow.asSharedFlow()
+
+    // Strong reference required because SharedPreferencesImpl stores listeners in a WeakHashMap.
+    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key: String? ->
+        _keyFlow.tryEmit(key)
+    }
+
+    init {
+        sharedPreferences.registerOnSharedPreferenceChangeListener(listener)
+    }
 
     override fun getString(key: String, defaultValue: String): PreferenceData<String> {
         return AndroidPreference.StringPrimitive(sharedPreferences, keyFlow, key, defaultValue)
@@ -87,16 +102,3 @@ class AndroidPreferenceStore(private val sharedPreferences: SharedPreferences) :
         return sharedPreferences.all ?: emptyMap<String, Any>()
     }
 }
-
-private val SharedPreferences.keyFlow
-    get() = callbackFlow {
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key: String? ->
-            trySend(
-                key,
-            )
-        }
-        registerOnSharedPreferenceChangeListener(listener)
-        awaitClose {
-            unregisterOnSharedPreferenceChangeListener(listener)
-        }
-    }
