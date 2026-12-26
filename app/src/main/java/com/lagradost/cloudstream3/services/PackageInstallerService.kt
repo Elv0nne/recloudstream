@@ -19,6 +19,7 @@ import com.lagradost.cloudstream3.utils.ApkInstaller
 import com.lagradost.cloudstream3.utils.AppContextUtils.createNotificationChannel
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -80,27 +81,29 @@ class PackageInstallerService : Service() {
                     ApkInstaller.InstallProgressStatus.Downloading
                 )
 
-                val body = app.get(url).body
-                val inputStream = body.byteStream()
-                installer = ApkInstaller(this)
-                val totalSize = body.contentLength()
-                var currentSize = 0
+                app.get(url).body.use { body ->
+                    val inputStream = body.byteStream()
+                    installer = ApkInstaller(this)
+                    val totalSize = body.contentLength()
+                    var currentSize = 0L
 
-                installer?.installApk(this, inputStream, totalSize, {
-                    currentSize += it
-                    // Prevent div 0
-                    if (totalSize == 0L) return@installApk
-
-                    val percentage = currentSize / totalSize.toFloat()
-                    updateNotificationProgress(
-                        percentage,
-                        ApkInstaller.InstallProgressStatus.Downloading
-                    )
-                }) { status ->
-                    updateNotificationProgress(0f, status)
+                    installer?.installApk(this, inputStream, totalSize, { bytes ->
+                        currentSize += bytes
+                        val percentage =
+                            ApkInstaller.computeDownloadProgress(currentSize, totalSize)
+                                ?: return@installApk
+                        updateNotificationProgress(
+                            percentage,
+                            ApkInstaller.InstallProgressStatus.Downloading
+                        )
+                    }) { status ->
+                        updateNotificationProgress(0f, status)
+                    }
                 }
             }
             return true
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             logError(e)
             updateNotificationProgress(0f, ApkInstaller.InstallProgressStatus.Failed)

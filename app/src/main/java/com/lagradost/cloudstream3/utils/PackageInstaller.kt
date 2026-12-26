@@ -14,6 +14,7 @@ import android.widget.Toast
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.context
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.mvvm.logError
+import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.services.PackageInstallerService
 import com.lagradost.cloudstream3.utils.Coroutines.main
 import java.io.InputStream
@@ -29,6 +30,11 @@ class ApkInstaller(private val service: PackageInstallerService) {
         var delayedInstaller: DelayedInstaller? = null
         private var isReceiverRegistered = false
         private const val TAG = "ApkInstaller"
+
+        internal fun computeDownloadProgress(bytesRead: Long, totalSize: Long): Float? {
+            if (totalSize <= 0L) return null
+            return (bytesRead.toFloat() / totalSize.toFloat()).coerceIn(0f, 1f)
+        }
     }
 
     inner class DelayedInstaller(
@@ -42,7 +48,10 @@ class ApkInstaller(private val service: PackageInstallerService) {
             } catch (e: Exception) {
                 logError(e)
                 false
-            }.also { delayedInstaller = null }
+            } finally {
+                safe { session.close() }
+                delayedInstaller = null
+            }
         }
     }
 
@@ -80,6 +89,7 @@ class ApkInstaller(private val service: PackageInstallerService) {
     ) {
         installProgressStatus.invoke(InstallProgressStatus.Preparing)
         var activeSession: Int? = null
+        var session: PackageInstaller.Session? = null
 
         try {
             val installParams =
@@ -88,26 +98,29 @@ class ApkInstaller(private val service: PackageInstallerService) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 installParams.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
             }
+            if (size > 0L) {
+                installParams.setSize(size)
+            }
 
             activeSession = packageInstaller.createSession(installParams)
-            installParams.setSize(size)
-
-            val session = packageInstaller.openSession(activeSession)
+            val openedSession = packageInstaller.openSession(activeSession)
+            session = openedSession
             installProgressStatus.invoke(InstallProgressStatus.Downloading)
 
-            session.openWrite(context.packageName, 0, size)
+            openedSession.openWrite(context.packageName, 0, size.takeIf { it > 0L } ?: -1L)
                 .use { outputStream ->
                     val buffer = ByteArray(4 * 1024)
                     var bytesRead = inputStream.read(buffer)
 
                     while (bytesRead >= 0) {
                         outputStream.write(buffer, 0, bytesRead)
+                        if (bytesRead > 0) {
+                            installProgress.invoke(bytesRead)
+                        }
                         bytesRead = inputStream.read(buffer)
-                        installProgress.invoke(bytesRead)
                     }
 
-                    session.fsync(outputStream)
-                    inputStream.close()
+                    openedSession.fsync(outputStream)
                 }
 
             // We must create an explicit intent or it will fail on Android 15+
@@ -132,7 +145,7 @@ class ApkInstaller(private val service: PackageInstallerService) {
                 context.packageManager.canRequestPackageInstalls()
             ) {
                 // Save for later installation since it's more jarring to have the app exit abruptly
-                delayedInstaller = DelayedInstaller(session, intentSender)
+                delayedInstaller = DelayedInstaller(openedSession, intentSender)
                 main {
                     // Use real toast since it should show even if app is exited
                     Toast.makeText(context, R.string.delayed_update_notice, Toast.LENGTH_LONG)
@@ -140,16 +153,18 @@ class ApkInstaller(private val service: PackageInstallerService) {
                 }
             } else {
                 installProgressStatus.invoke(InstallProgressStatus.Installing)
-                session.commit(intentSender)
+                openedSession.commit(intentSender)
+                openedSession.close()
             }
         } catch (e: Exception) {
             logError(e)
 
-            service.unregisterReceiver(installActionReceiver)
+            unregisterInstallActionReceiver()
+            safe { session?.close() }
             installProgressStatus.invoke(InstallProgressStatus.Failed)
 
             activeSession?.let { sessionId ->
-                packageInstaller.abandonSession(sessionId)
+                safe { packageInstaller.abandonSession(sessionId) }
             }
         }
     }

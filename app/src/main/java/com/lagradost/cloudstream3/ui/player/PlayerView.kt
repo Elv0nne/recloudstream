@@ -69,6 +69,7 @@ import com.lagradost.cloudstream3.utils.UIHelper.hideSystemUI
 import com.lagradost.cloudstream3.utils.UIHelper.popCurrentPage
 import com.lagradost.cloudstream3.utils.UIHelper.showSystemUI
 import com.lagradost.cloudstream3.utils.UserPreferenceDelegate
+import com.lagradost.cloudstream3.utils.registerBroadcastReceiver
 import com.lagradost.cloudstream3.utils.videoskip.VideoSkipStamp
 import java.net.SocketTimeoutException
 
@@ -498,8 +499,17 @@ class PlayerView @JvmOverloads constructor(
 
         gestureHelper.release()
         autoHideHandler.removeCallbacksAndMessages(null)
+        unregisterPipReceiver(context as? Activity)
 
         keepScreenOn(false)
+    }
+
+    private fun unregisterPipReceiver(activity: Activity?) {
+        pipReceiver?.let { receiver ->
+            // Prevents java.lang.IllegalArgumentException: Receiver not registered
+            safe { activity?.unregisterReceiver(receiver) }
+        }
+        pipReceiver = null
     }
 
     fun onPictureInPictureModeChanged(
@@ -511,22 +521,18 @@ class PlayerView @JvmOverloads constructor(
             if (isInPictureInPictureMode) {
                 // Hide the full-screen UI (controls, etc.) while in picture-in-picture mode.
                 piphide?.isVisible = false
-                pipReceiver = object : BroadcastReceiver() {
+                unregisterPipReceiver(activity)
+                val receiver = object : BroadcastReceiver() {
                     override fun onReceive(context: Context, intent: Intent) {
                         if (ACTION_MEDIA_CONTROL != intent.action) return
-                        player.handleEvent(
-                            CSPlayerEvent.entries[intent.getIntExtra(EXTRA_CONTROL_TYPE, 0)],
-                            source = PlayerEventSource.UI
-                        )
+                        val event = CSPlayerEvent.fromValue(
+                            intent.getIntExtra(EXTRA_CONTROL_TYPE, -1)
+                        ) ?: return
+                        player.handleEvent(event, source = PlayerEventSource.UI)
                     }
                 }
-                val filter = IntentFilter().apply { addAction(ACTION_MEDIA_CONTROL) }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    activity?.registerReceiver(pipReceiver, filter, Context.RECEIVER_EXPORTED)
-                } else {
-                    @SuppressLint("UnspecifiedRegisterReceiverFlag")
-                    activity?.registerReceiver(pipReceiver, filter)
-                }
+                pipReceiver = receiver
+                activity?.registerBroadcastReceiver(receiver, IntentFilter(ACTION_MEDIA_CONTROL))
                 val isPlaying = player.getIsPlaying()
                 val status = if (isPlaying) CSPlayerLoading.IsPlaying else CSPlayerLoading.IsPaused
                 updateIsPlaying(status, status)
@@ -534,10 +540,7 @@ class PlayerView @JvmOverloads constructor(
                 // Restore the full-screen UI.
                 piphide?.isVisible = true
                 callbacks?.exitedPipMode()
-                pipReceiver?.let {
-                    // Prevents java.lang.IllegalArgumentException: Receiver not registered
-                    safe { activity?.unregisterReceiver(it) }
-                }
+                unregisterPipReceiver(activity)
                 activity?.hideSystemUI()
                 hideKeyboard(this)
             }

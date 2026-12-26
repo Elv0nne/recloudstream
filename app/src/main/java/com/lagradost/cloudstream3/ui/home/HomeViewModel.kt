@@ -125,7 +125,7 @@ class HomeViewModel : ViewModel() {
     val apiName: LiveData<String> = _apiName
 
     private val _currentAccount = MutableLiveData<DataStoreHelper.Account?>()
-    val currentAccount: MutableLiveData<DataStoreHelper.Account?> = _currentAccount
+    val currentAccount: LiveData<DataStoreHelper.Account?> = _currentAccount
 
     private val _randomItems = MutableLiveData<List<SearchResponse>?>(null)
     val randomItems: LiveData<List<SearchResponse>?> = _randomItems
@@ -310,7 +310,8 @@ class HomeViewModel : ViewModel() {
 
     private var addJob: Job? = null
     fun loadMoreHomeScrollResponses() {
-        addJob = ioSafe {
+        addJob?.cancel()
+        addJob = viewModelScope.launchSafe(Dispatchers.IO) {
             updatePreviewResponses(previewResponses, previewResponsesAdded, currentShuffledList, 1)
             _preview.postValue(Resource.Success((previewResponsesAdded.size < currentShuffledList.size) to previewResponses))
         }

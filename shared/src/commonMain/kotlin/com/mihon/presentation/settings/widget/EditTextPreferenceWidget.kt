@@ -61,7 +61,10 @@ fun EditTextPreferenceWidget(
                             Icon(painter = painterResource(Res.drawable.error), contentDescription = null)
                         } else {
                             IconButton(onClick = { textFieldValue = TextFieldValue("") }) {
-                                Icon(painter = painterResource(Res.drawable.cancel), contentDescription = null)
+                                Icon(
+                                    painter = painterResource(Res.drawable.cancel),
+                                    contentDescription = stringResource(Res.string.cancel)
+                                )
                             }
                         }
                     },

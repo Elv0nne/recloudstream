@@ -1253,7 +1253,7 @@ object ExtensionsScreen : Screen {
                     }) {
                     Icon(
                         painter = painterResource(R.drawable.ic_baseline_tune_24),
-                        contentDescription = null
+                        contentDescription = stringResource(R.string.title_settings)
                     )
                 }
             }

@@ -14,7 +14,6 @@ import com.lagradost.cloudstream3.ui.player.source_priority.ProfileSettings
 import com.lagradost.cloudstream3.ui.player.source_priority.QualityDataHelper
 import com.lagradost.cloudstream3.ui.player.source_priority.QualityDataHelper.getLinkPriority
 import com.lagradost.cloudstream3.ui.result.ResultEpisode
-import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.videoskip.SkipAPI
@@ -25,6 +24,7 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.collections.immutable.toPersistentSet
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -339,13 +339,14 @@ class PlayerGeneratorViewModel : ViewModel() {
     private var currentStampJob: Job? = null
 
     fun loadStamps(duration: Long) {
-        currentStampJob = ioSafe {
-            val genState = state.generatorState ?: return@ioSafe
+        currentStampJob?.cancel()
+        currentStampJob = viewModelScope.launchSafe(Dispatchers.IO) {
+            val genState = state.generatorState ?: return@launchSafe
             val meta = genState.meta
             val page = genState.response
             val id = genState.id
             if (page == null || meta !is ResultEpisode) {
-                return@ioSafe
+                return@launchSafe
             }
             val stamps = SkipAPI.videoStamps(
                 page,
@@ -386,6 +387,7 @@ class PlayerGeneratorViewModel : ViewModel() {
     fun loadLinks(sourceTypes: Set<ExtractorLinkType> = LOADTYPE_INAPP) {
         Log.i(TAG, "loadLinks with generator=$generator and index=$episodeIndex")
         currentJob?.cancel()
+        currentStampJob?.cancel()
         val index = episodeIndex
 
         // Clear old data and reset the state

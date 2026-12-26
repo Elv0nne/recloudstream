@@ -115,7 +115,7 @@ object BackupUtils {
     )
 
     /** false if key should not be contained in backup */
-    private fun String.isTransferable(): Boolean {
+    internal fun String.isTransferable(): Boolean {
         return !nonTransferableKeys.any { this.contains(it) }
     }
 
@@ -137,6 +137,17 @@ object BackupUtils {
         @JsonProperty("datastore") @SerialName("datastore") val datastore: BackupVars,
         @JsonProperty("settings") @SerialName("settings") val settings: BackupVars,
     )
+
+    internal fun BackupVars.isEmpty(): Boolean =
+        bool.isNullOrEmpty() &&
+            int.isNullOrEmpty() &&
+            string.isNullOrEmpty() &&
+            float.isNullOrEmpty() &&
+            long.isNullOrEmpty() &&
+            stringSet.isNullOrEmpty()
+
+    internal fun BackupFile.hasAnyData(): Boolean =
+        !datastore.isEmpty() || !settings.isEmpty()
 
     @Suppress("UNCHECKED_CAST")
     private fun getBackup(context: Context): BackupFile {
@@ -262,11 +273,17 @@ object BackupUtils {
                     val activity = this
                     ioSafe {
                         try {
-                            val input = activity.contentResolver.openInputStream(uri)
+                            val text = activity.contentResolver.openInputStream(uri)
+                                ?.use { input -> input.bufferedReader().use { it.readText() } }
                                 ?: return@ioSafe
 
-                            val text = input.bufferedReader().readText()
+                            if (text.isBlank()) {
+                                throw IOException("Empty backup file")
+                            }
                             val restoredValue = parseJson<BackupFile>(text)
+                            if (!restoredValue.hasAnyData()) {
+                                throw IOException("Backup file contains no data")
+                            }
 
                             restore(
                                 activity,

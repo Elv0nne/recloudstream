@@ -21,7 +21,11 @@ enum class CSPlayerEvent(val value: Int) {
     PlayPauseToggle(7),
     ToggleMute(8),
     Restart(9),
-    PlayAsAudio(10),
+    PlayAsAudio(10);
+
+    companion object {
+        fun fromValue(value: Int): CSPlayerEvent? = entries.firstOrNull { it.value == value }
+    }
 }
 
 enum class CSPlayerLoading {
