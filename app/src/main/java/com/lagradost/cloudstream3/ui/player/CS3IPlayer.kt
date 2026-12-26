@@ -1346,7 +1346,6 @@ class CS3IPlayer : IPlayer {
                                 setEnableDecoderFallback(true)
                                 if (SDK_INT_FOR_CODEC >= 29) {
                                     forceEnableMediaCodecAsynchronousQueueing()
-                                    experimentalSetSynchronizeCodecInteractionsWithQueueingEnabled(true)
                                 }
                             }
                         } else {
@@ -1357,7 +1356,6 @@ class CS3IPlayer : IPlayer {
                                     setEnableDecoderFallback(true)
                                     if (SDK_INT_FOR_CODEC >= 29) {
                                         forceEnableMediaCodecAsynchronousQueueing()
-                                        experimentalSetSynchronizeCodecInteractionsWithQueueingEnabled(true)
                                     }
                                 }
                             } else {
@@ -1378,7 +1376,6 @@ class CS3IPlayer : IPlayer {
                                     setEnableDecoderFallback(true)
                                     if (SDK_INT_FOR_CODEC >= 29) {
                                         forceEnableMediaCodecAsynchronousQueueing()
-                                        experimentalSetSynchronizeCodecInteractionsWithQueueingEnabled(true)
                                     }
                                 }
                             }
