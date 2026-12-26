@@ -35,5 +35,5 @@
 - [x] **Task 3.1: Self-review (`review-local-changes`, `simplify-changes`, `kotlin-control-flow`, `kotlin-api-design`, `footgun-scan`)**
   - Acceptance: Zero dead imports, zero `:library` ABI changes, zero `likely` footgun hits, clean minimal diffs.
 
-- [~] **Task 3.2: Push & verify full GitHub Actions CI (`Pre-release`: compile + unit tests + lint + APK + `makeJar`)**
+- [x] **Task 3.2: Push & verify full GitHub Actions CI (`Pre-release`: compile + unit tests + lint + APK + `makeJar`)** (`9606c20d` — Run `51910673732` PASSED)
   - Acceptance: All workflows green on HEAD commit; all unit tests pass.
