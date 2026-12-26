@@ -18,6 +18,7 @@ import com.lagradost.cloudstream3.utils.AppUtils.tryParseJson
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlin.coroutines.cancellation.CancellationException
 
 class CrossTmdbProvider : TmdbProvider() {
     override var name = "MultiMovie"
@@ -53,6 +54,8 @@ class CrossTmdbProvider : TmdbProvider() {
                 getApiFromNameNull(apiName)?.let {
                     try {
                         it.loadLinks(data, isCasting, subtitleCallback, callback)
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         logError(e)
                     }
@@ -105,6 +108,8 @@ class CrossTmdbProvider : TmdbProvider() {
                                 }
                             }
                             null
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             logError(e)
                             null

@@ -2386,6 +2386,29 @@ class JsInterpreterTest {
     }
 
     @Test
+    fun jsContextTypeofDoesNotSwallowCancellation() = runTest {
+        val done = Channel<Unit>(1)
+        var elapsed = Duration.ZERO
+        activeScope().launch {
+            assertFailsWith<JsCancellationException> {
+                withTimeout(300.milliseconds) {
+                    val ctx = newJsContext()
+                    val mark = TimeSource.Monotonic.markNow()
+                    try {
+                        ctx.eval("typeof (function(){ while(true){} })()")
+                    } finally {
+                        elapsed = mark.elapsedNow()
+                    }
+                }
+            }
+            done.send(Unit)
+        }
+
+        done.receive()
+        assertTrue(elapsed < 1.seconds, "JS typeof appears to have swallowed cancellation; elapsed: $elapsed")
+    }
+
+    @Test
     fun jsContextUrlExtractionPattern() = runTest {
         val ctx = newJsContext()
         ctx.eval("var url = '/e/abc123?t=' + (1000+337) + '&s=xyz'")

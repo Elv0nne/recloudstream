@@ -1234,7 +1234,13 @@ private class JsInterpreter(
         }
         is SeqExpr -> node.exprs.fold(Unit as Any?) { _, e -> evalExpr(e, scope) }
         is TypeofExpr -> {
-            val v = try { evalExpr(node.expr, scope) } catch (_: Exception) { Unit }
+            val v = try {
+                evalExpr(node.expr, scope)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                Unit
+            }
             when (v) {
                 is Unit -> "undefined"
                 null -> "object"

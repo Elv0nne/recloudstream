@@ -104,6 +104,7 @@ import kotlinx.coroutines.withContext
 import java.io.Closeable
 import java.io.IOException
 import java.io.OutputStream
+import java.util.Collections
 
 const val DOWNLOAD_CHANNEL_ID = "cloudstream3.general"
 const val DOWNLOAD_CHANNEL_NAME = "Downloads"
@@ -2012,6 +2013,7 @@ object VideoDownloadManager {
                 // 1. Checks if the lang should be downloaded
                 // 2. Makes it into the download format
                 // 3. Downloads it as a .vtt file
+                this.subtitleDownloadJob?.cancel()
                 this.subtitleDownloadJob = ioSafe {
                     try {
                         val downloadList = SubtitlesFragment.getDownloadSubsLanguageTagIETF()
@@ -2059,8 +2061,8 @@ object VideoDownloadManager {
             val downloadItem = downloadQueueWrapper.downloadItem ?: return
 
             val generator = RepoLinkGenerator(listOf(downloadItem.episode))
-            val currentLinks = mutableSetOf<ExtractorLink>()
-            val currentSubs = mutableSetOf<SubtitleData>()
+            val currentLinks = Collections.synchronizedSet(linkedSetOf<ExtractorLink>())
+            val currentSubs = Collections.synchronizedSet(linkedSetOf<SubtitleData>())
             val meta =
                 getDownloadEpisodeMetadata(
                     downloadItem.episode,
@@ -2087,6 +2089,7 @@ object VideoDownloadManager {
                 displayNotification(context, downloadItem.episode.id, linkLoadingNotification)
             }
 
+            linkLoadingJob?.cancel()
             linkLoadingJob = ioSafe {
                 generator.generateLinks(
                     offset = 0,

@@ -8,6 +8,7 @@ import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.NONE_ID
 import com.lagradost.cloudstream3.utils.txt
+import kotlinx.coroutines.CancellationException
 
 /** General-purpose repo */
 class PlainAuthRepo(api: AuthAPI) : AuthRepo(api)
@@ -80,6 +81,8 @@ abstract class AuthRepo(open val api: AuthAPI) {
                 api.invalidateToken(oldAccount.token)
             } catch (_: NotImplementedError) {
                 // no-op
+            } catch (e: CancellationException) {
+                throw e
             } catch (t: Throwable) {
                 logError(t)
             }

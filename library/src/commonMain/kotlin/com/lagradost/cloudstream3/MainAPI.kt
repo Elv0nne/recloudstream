@@ -42,6 +42,7 @@ import kotlinx.datetime.toInstant
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.io.encoding.Base64
 import kotlin.jvm.JvmName
 import kotlin.math.absoluteValue
@@ -219,6 +220,8 @@ object APIHolder {
                     .substringAfter("rresp\",\"")
                     .substringBefore("\"")
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             logError(e)
         }
@@ -278,6 +281,8 @@ object APIHolder {
                 res.coverImage?.extraLarge ?: res.coverImage?.large,
                 res.bannerImage
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (t: Throwable) {
             logError(t)
             null

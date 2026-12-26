@@ -904,6 +904,8 @@ suspend fun unshortenLinkSafe(url: String): String {
         if (ShortLink.isShortLink(url))
             ShortLink.unshorten(url)
         else url
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         logError(e)
         url
@@ -946,12 +948,11 @@ suspend fun loadExtractor(
         if (compareUrl.startsWith(extractor.mainUrl.replace(schemaStripRegex, ""))) {
             try {
                 extractor.getUrl(currentUrl, referer, subtitleCallback, callback)
+            } catch (e: CancellationException) {
+                // Rethrow if we have timed out
+                throw e
             } catch (e: Exception) {
                 logError(e)
-                // Rethrow if we have timed out
-                if (e is CancellationException) {
-                    throw e
-                }
             }
             return true
         }
@@ -967,12 +968,11 @@ suspend fun loadExtractor(
         ) {
             try {
                 extractor.getUrl(currentUrl, referer, subtitleCallback, callback)
+            } catch (e: CancellationException) {
+                // Rethrow if we have timed out
+                throw e
             } catch (e: Exception) {
                 logError(e)
-                // Rethrow if we have timed out
-                if (e is CancellationException) {
-                    throw e
-                }
             }
             return true
         }
@@ -1450,6 +1450,8 @@ abstract class ExtractorApi {
     ) {
         try {
             getUrl(url, referer, subtitleCallback, callback)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             logError(e)
         }
