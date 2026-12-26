@@ -50,6 +50,7 @@ class EasterEggMonkeFragment : BaseFragment<FragmentEasterEggMonkeBinding>(
 
     override fun onBindingCreated(binding: FragmentEasterEggMonkeBinding) {
         activity?.hideSystemUI()
+        spawningJob?.cancel()
         spawningJob = lifecycleScope.launch {
             delay(1000)
             while (isActive) {
@@ -173,5 +174,6 @@ class EasterEggMonkeFragment : BaseFragment<FragmentEasterEggMonkeBinding>(
         super.onDestroyView()
         activity?.showSystemUI()
         spawningJob?.cancel()
+        spawningJob = null
     }
 }

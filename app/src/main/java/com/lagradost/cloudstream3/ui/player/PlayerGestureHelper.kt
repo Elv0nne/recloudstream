@@ -51,6 +51,37 @@ import kotlin.math.min
 import kotlin.math.round
 import kotlin.math.roundToInt
 
+internal const val AUDIO_SESSION_ID_UNSET = 0
+internal const val AUDIO_SESSION_ID_ERROR = -1
+internal const val MAX_LOUDNESS_BOOST_MB = 2000
+
+internal sealed interface LoudnessBoostAction {
+    data object Release : LoudnessBoostAction
+    data object Unavailable : LoudnessBoostAction
+    data class UpdateGain(val gainMb: Int) : LoudnessBoostAction
+    data class Recreate(val sessionId: Int, val gainMb: Int) : LoudnessBoostAction
+}
+
+internal fun resolveLoudnessBoost(
+    volume: Float,
+    activeSessionId: Int,
+    currentSessionId: Int?,
+): LoudnessBoostAction {
+    if (volume <= 1.0f) return LoudnessBoostAction.Release
+    if (currentSessionId == null ||
+        currentSessionId == AUDIO_SESSION_ID_UNSET ||
+        currentSessionId == AUDIO_SESSION_ID_ERROR
+    ) {
+        return LoudnessBoostAction.Unavailable
+    }
+    val gainMb = ((volume - 1.0f) * 1000f).toInt().coerceIn(0, MAX_LOUDNESS_BOOST_MB)
+    return if (activeSessionId == currentSessionId) {
+        LoudnessBoostAction.UpdateGain(gainMb)
+    } else {
+        LoudnessBoostAction.Recreate(currentSessionId, gainMb)
+    }
+}
+
 /**
  * Handles all gesture, volume, brightness, speed-up, zoom, and hardware-key-event input for a
  * [PlayerView].  Keeps these separate from the player-view setup and lifecycle
@@ -109,7 +140,26 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
     var isVolumeLocked: Boolean = false
     var hasShownVolumeToast: Boolean = false
     private var loudnessEnhancer: LoudnessEnhancer? = null
+    private var loudnessSessionId: Int = AUDIO_SESSION_ID_UNSET
     private var progressBarLeftHideRunnable: Runnable? = null
+
+    private fun releaseLoudnessEnhancer() {
+        val current = loudnessEnhancer
+        loudnessEnhancer = null
+        loudnessSessionId = AUDIO_SESSION_ID_UNSET
+        if (current != null) {
+            try {
+                current.enabled = false
+            } catch (_: Throwable) {
+                // Session may already be dead when player switches tracks or tears down
+            }
+            try {
+                current.release()
+            } catch (_: Throwable) {
+                // Swallow teardown errors so subsequent cleanup always completes
+            }
+        }
+    }
 
     /** Brightness state */
     var currentRequestedBrightness: Float = 1.0f
@@ -254,8 +304,7 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
             }
         }
         brightnessOverlay = null
-        loudnessEnhancer?.release()
-        loudnessEnhancer = null
+        releaseLoudnessEnhancer()
         holdHandler.removeCallbacksAndMessages(null)
         clearZoomState()
         releaseOverlayLayoutListener()
@@ -369,24 +418,37 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
         if (nextStep != curStep) am.setStreamVolume(AudioManager.STREAM_MUSIC, nextStep, 0)
 
         var hasBoostError = false
-        // Apply loudness enhancer for volumes > 100%, removes it if less.
-        if (next > 1.0f) {
-            val boost = ((next - 1.0f) * 1000).toInt()
-            val existing = loudnessEnhancer
-            if (existing != null) {
-                existing.setTargetGain(boost)
-            } else {
-                val sessionId = (playerView.exoPlayerView?.player as? ExoPlayer)?.audioSessionId
-                if (sessionId != null && sessionId != AudioManager.ERROR) {
-                    try {
-                        loudnessEnhancer = LoudnessEnhancer(sessionId).apply {
-                            setTargetGain(boost); enabled = true
-                        }
-                    } catch (t: Throwable) { logError(t); hasBoostError = true }
+        // Apply loudness enhancer for volumes > 100%, recreating it whenever ExoPlayer
+        // allocates a new audio session (e.g. episode or mirror switch), and releasing it <= 100%.
+        val currentSessionId = (playerView.exoPlayerView?.player as? ExoPlayer)?.audioSessionId
+        val activeSessionId = if (loudnessEnhancer != null) loudnessSessionId else AUDIO_SESSION_ID_UNSET
+        when (val action = resolveLoudnessBoost(next, activeSessionId, currentSessionId)) {
+            LoudnessBoostAction.Release -> releaseLoudnessEnhancer()
+            LoudnessBoostAction.Unavailable -> releaseLoudnessEnhancer()
+            is LoudnessBoostAction.UpdateGain -> {
+                try {
+                    loudnessEnhancer?.setTargetGain(action.gainMb)
+                } catch (t: Throwable) {
+                    logError(t)
+                    releaseLoudnessEnhancer()
+                    hasBoostError = true
                 }
             }
-        } else {
-            loudnessEnhancer?.release(); loudnessEnhancer = null
+            is LoudnessBoostAction.Recreate -> {
+                releaseLoudnessEnhancer()
+                try {
+                    loudnessEnhancer = LoudnessEnhancer(action.sessionId).apply {
+                        setTargetGain(action.gainMb)
+                        enabled = true
+                    }
+                    loudnessSessionId = action.sessionId
+                } catch (t: Throwable) {
+                    logError(t)
+                    loudnessEnhancer = null
+                    loudnessSessionId = AUDIO_SESSION_ID_UNSET
+                    hasBoostError = true
+                }
+            }
         }
 
         currentRequestedVolume = next

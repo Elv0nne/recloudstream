@@ -2,13 +2,17 @@ package com.lagradost.cloudstream3.utils.downloader
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.util.LruCache
+import androidx.annotation.WorkerThread
 import androidx.core.graphics.drawable.toBitmap
-import coil3.Extras
 import coil3.SingletonImageLoader
 import coil3.asDrawable
+import coil3.network.NetworkHeaders
+import coil3.network.httpHeaders
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import com.lagradost.cloudstream3.R
+import com.lagradost.cloudstream3.USER_AGENT
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.ui.player.SubtitleData
@@ -20,16 +24,36 @@ import com.lagradost.cloudstream3.utils.downloader.DownloadFileManagement.getFol
 import com.lagradost.cloudstream3.utils.txt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
-import java.util.concurrent.ConcurrentHashMap
 
 /** Separate object with helper functions for the downloader */
 object DownloadUtils {
-    private val cachedBitmaps = ConcurrentHashMap<String, Bitmap>()
+    internal fun computeBitmapCacheMaxKb(maxHeapBytes: Long): Int {
+        val targetKb = (maxHeapBytes / 1024L / 16L).toInt()
+        return targetKb.coerceIn(4 * 1024, 16 * 1024)
+    }
+
+    internal fun buildImageNetworkHeaders(headers: Map<String, String>?): NetworkHeaders {
+        return NetworkHeaders.Builder().apply {
+            this["User-Agent"] = USER_AGENT
+            headers?.forEach { (key, value) ->
+                this[key] = value
+            }
+        }.build()
+    }
+
+    private val cachedBitmaps = object : LruCache<String, Bitmap>(
+        computeBitmapCacheMaxKb(Runtime.getRuntime().maxMemory())
+    ) {
+        override fun sizeOf(key: String, value: Bitmap): Int =
+            (value.allocationByteCount / 1024).coerceAtLeast(1)
+    }
+
+    @WorkerThread
     internal fun Context.getImageBitmapFromUrl(
         url: String,
         headers: Map<String, String>? = null
     ): Bitmap? = safe {
-        cachedBitmaps[url]?.let {
+        cachedBitmaps.get(url)?.takeUnless { it.isRecycled }?.let {
             return@safe it
         }
 
@@ -37,11 +61,7 @@ object DownloadUtils {
 
         val request = ImageRequest.Builder(this)
             .data(url)
-            .apply {
-                headers?.forEach { (key, value) ->
-                    extras[Extras.Key<String>(key)] = value
-                }
-            }
+            .httpHeaders(buildImageNetworkHeaders(headers))
             .build()
 
         val bitmap = runBlocking {
@@ -51,7 +71,7 @@ object DownloadUtils {
         }
 
         bitmap?.let {
-            cachedBitmaps.putIfAbsent(url, it)
+            cachedBitmaps.put(url, it)
         }
 
         return@safe bitmap
