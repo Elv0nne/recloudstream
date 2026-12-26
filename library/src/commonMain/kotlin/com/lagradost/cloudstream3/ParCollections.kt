@@ -116,6 +116,8 @@ suspend fun <R> runAllAsync(
         async {
             try {
                 fn.invoke()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 logError(e)
                 null

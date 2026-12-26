@@ -37,7 +37,9 @@ import com.lagradost.cloudstream4.compose.LogText
 import com.lagradost.cloudstream4.compose.WhiteButton
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.OutputStream
@@ -51,21 +53,30 @@ import java.util.Locale
 fun LogcatDialog(dismiss: () -> Unit) {
     val list = remember { mutableStateOf(persistentListOf<LogcatItem>()) }
     var isLoading by remember { mutableStateOf(true) }
-    LaunchedEffect(dismiss) {
+    LaunchedEffect(Unit) {
+        isLoading = true
         try {
-            isLoading = true
-
-            // https://developer.android.com/studio/command-line/logcat
-            val process = Runtime.getRuntime().exec("logcat --binary -d")
-            val items = arrayListOf<LogcatItem>()
-            LogcatBinaryParser(process.inputStream).use { parser ->
-                while (true) {
-                    val item = parser.parseItem() ?: break
-                    items.add(item)
+            val items = withContext(Dispatchers.IO) {
+                var process: Process? = null
+                try {
+                    // https://developer.android.com/studio/command-line/logcat
+                    process = Runtime.getRuntime().exec("logcat --binary -d")
+                    val parsed = arrayListOf<LogcatItem>()
+                    LogcatBinaryParser(process.inputStream).use { parser ->
+                        while (true) {
+                            ensureActive()
+                            val item = parser.parseItem() ?: break
+                            parsed.add(item)
+                        }
+                    }
+                    parsed.toPersistentList()
+                } finally {
+                    process?.destroy()
                 }
             }
-
-            list.value = items.toPersistentList()
+            list.value = items
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             logError(e) // kinda ironic
         } finally {
@@ -113,14 +124,14 @@ fun LogcatDialog(dismiss: () -> Unit) {
                 text = stringResource(R.string.sort_save),
                 modifier = Modifier.focusRequester(confirmFocus)
             ) {
+                val itemsToSave = list.value
                 scope.launch {
-                    withContext(Dispatchers.IO) {
+                    val saved = withContext(Dispatchers.IO) {
                         val date = SimpleDateFormat("yyyy_MM_dd_HH_mm", Locale.getDefault()).format(
                             Date(currentTimeMillis())
                         )
-                        var fileStream: OutputStream?
                         try {
-                            fileStream = VideoDownloadManager.setupStream(
+                            val fileStream: OutputStream = VideoDownloadManager.setupStream(
                                 context,
                                 "logcat_${date}",
                                 null,
@@ -129,16 +140,22 @@ fun LogcatDialog(dismiss: () -> Unit) {
                             ).openNew()
                             fileStream.bufferedWriter()
                                 .use { writer ->
-                                    list.value.forEach {
+                                    itemsToSave.forEach {
                                         writer.write(it.toString())
                                         writer.write("\n\n")
                                     }
                                 }
-                            dismiss()
+                            true
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (t: Throwable) {
                             logError(t)
                             showToast(t.message)
+                            false
                         }
+                    }
+                    if (saved) {
+                        dismiss()
                     }
                 }
             }
@@ -150,12 +167,22 @@ fun LogcatDialog(dismiss: () -> Unit) {
                 )
             }
             WhiteButton(text = stringResource(R.string.sort_clear)) {
-                try {
-                    Runtime.getRuntime().exec("logcat -c")
-                } catch (t: Throwable) {
-                    logError(t)
+                scope.launch {
+                    withContext(Dispatchers.IO) {
+                        var process: Process? = null
+                        try {
+                            process = Runtime.getRuntime().exec("logcat -c")
+                            process.waitFor()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (t: Throwable) {
+                            logError(t)
+                        } finally {
+                            process?.destroy()
+                        }
+                    }
+                    dismiss()
                 }
-                dismiss()
             }
         },
         dismissButton = {

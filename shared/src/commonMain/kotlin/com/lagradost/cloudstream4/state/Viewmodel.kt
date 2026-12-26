@@ -2,9 +2,12 @@ package com.lagradost.cloudstream4.state
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -81,7 +84,7 @@ class DefaultStateContainer<State>(initialState: State) : StateContainer<State> 
  * The default implementation of an effect container to allow by delegate
  * */
 class DefaultEffectContainer<Effect> : EffectContainer<Effect> {
-    private val _effect = Channel<Effect>() // To ensure events are sent
+    private val _effect = Channel<Effect>(Channel.BUFFERED) // Buffer events across collector gaps
     override val effect: Flow<Effect> = _effect.receiveAsFlow()
 
     override suspend fun postEffect(builder: () -> Effect) {
@@ -95,10 +98,11 @@ class DefaultEffectContainer<Effect> : EffectContainer<Effect> {
 @Composable
 fun <T> ObserveEffect(flow: Flow<T>, onEvent: (T) -> Unit) {
     val lifecycleOwner = LocalLifecycleOwner.current
+    val currentOnEvent by rememberUpdatedState(onEvent)
     LaunchedEffect(flow, lifecycleOwner.lifecycle) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             withContext(Dispatchers.Main.immediate) { // To ensure events are sent
-                flow.collect(onEvent)
+                flow.collect { currentOnEvent(it) }
             }
         }
     }
@@ -125,6 +129,8 @@ data class SingleActiveQuery(
                 withContext(dispatcher) {
                     block()
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Throwable) {
                 //logError(t)
             }
@@ -172,6 +178,8 @@ data class MultiActiveQuery<T>(
                 withContext(dispatcher) {
                     block()
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Throwable) {
             } finally {
                 // This actually does not need a `withContext(NonCancellable)`, because if this gets

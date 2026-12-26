@@ -10,6 +10,7 @@ import com.lagradost.cloudstream4.state.ActionHandler
 import com.lagradost.cloudstream4.state.DefaultStateContainer
 import com.lagradost.cloudstream4.state.SingleActiveQuery
 import com.lagradost.cloudstream4.state.StateContainer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -210,6 +211,8 @@ class GithubViewModel(
         updateDispatcher.launch {
             try {
                 block()
+            } catch (e: CancellationException) {
+                throw e
             } catch (t: Throwable) {
                 // If it was canceled ignore it as we probably launched another update check
                 if (!isActive) {

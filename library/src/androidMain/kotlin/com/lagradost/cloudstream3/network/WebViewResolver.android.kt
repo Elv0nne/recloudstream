@@ -3,6 +3,7 @@ package com.lagradost.cloudstream3.network
 import android.annotation.SuppressLint
 import android.content.Context
 import android.net.http.SslError
+import android.os.Build
 import android.webkit.*
 import com.lagradost.api.Log
 import com.lagradost.api.getContext
@@ -17,11 +18,14 @@ import com.lagradost.cloudstream3.utils.Coroutines.runOnMainThread
 import com.lagradost.nicehttp.requestCreator
 import io.ktor.http.Url
 import io.ktor.http.decodeURLPart
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.Response
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * When used as Interceptor additionalUrls cannot be returned, use WebViewResolver(...).resolveUsingWebView(...)
@@ -54,8 +58,13 @@ actual class WebViewResolver actual constructor(
             return webViewUserAgent ?: (getContext() as? Context)?.let { ctx ->
                 runBlocking {
                     mainWork {
-                        WebView(ctx).settings.userAgentString.also { userAgent ->
-                            webViewUserAgent = userAgent
+                        val tempWebView = WebView(ctx)
+                        try {
+                            tempWebView.settings.userAgentString.also { userAgent ->
+                                webViewUserAgent = userAgent
+                            }
+                        } finally {
+                            tempWebView.destroy()
                         }
                     }
                 }
@@ -107,22 +116,25 @@ actual class WebViewResolver actual constructor(
         Log.i(TAG, "Initial web-view request: $url")
         var webView: WebView? = null
         // Extra assurance it exits as it should.
-        var shouldExit = false
+        val shouldExit = AtomicBoolean(false)
 
         fun destroyWebView() {
+            shouldExit.set(true)
             main {
-                webView?.stopLoading()
-                webView?.destroy()
-                webView = null
-                shouldExit = true
-                Log.i(TAG, "Destroyed webview")
+                webView?.let { activeWebView ->
+                    activeWebView.stopLoading()
+                    activeWebView.destroy()
+                    webView = null
+                    Log.i(TAG, "Destroyed webview")
+                }
             }
         }
 
-        var fixedRequest: Request? = null
+        val fixedRequest = AtomicReference<Request?>(null)
         val extraRequestList = atomicListOf<Request>()
 
         main {
+            if (shouldExit.get()) return@main
             try {
                 webView = WebView(
                     (getContext() as? Context)
@@ -159,9 +171,9 @@ actual class WebViewResolver actual constructor(
                         }
 
                         if (interceptUrl.containsMatchIn(webViewUrl)) {
-                            fixedRequest = request.toRequest()?.also {
+                            fixedRequest.set(request.toRequest()?.also {
                                 requestCallBack(it)
-                            }
+                            })
                             Log.i(TAG, "Web-view request finished: $webViewUrl")
                             destroyWebView()
                             return@runBlocking null
@@ -242,9 +254,28 @@ actual class WebViewResolver actual constructor(
                                     request
                                 )
                             }
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (_: Exception) {
                             null
                         }
+                    }
+
+                    override fun onRenderProcessGone(
+                        view: WebView?,
+                        detail: RenderProcessGoneDetail?
+                    ): Boolean {
+                        val didCrash = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            detail?.didCrash() == true
+                        } else {
+                            false
+                        }
+                        Log.w(
+                            TAG,
+                            "WebView renderer process gone (didCrash=$didCrash), destroying headless WebView"
+                        )
+                        destroyWebView()
+                        return true
                     }
 
                     @SuppressLint("WebViewClientOnReceivedSslError")
@@ -268,16 +299,21 @@ actual class WebViewResolver actual constructor(
 
         val delayTime = 100L
 
-        // A bit sloppy, but couldn't find a better way
-        while (loop < totalTime / delayTime && !shouldExit) {
-            if (fixedRequest != null) return fixedRequest to extraRequestList
-            delay(delayTime)
-            loop += 1
-        }
+        try {
+            // A bit sloppy, but couldn't find a better way
+            while (loop < totalTime / delayTime && !shouldExit.get()) {
+                fixedRequest.get()?.let { return it to extraRequestList }
+                delay(delayTime)
+                loop += 1
+            }
 
-        Log.i(TAG, "Web-view timeout after ${totalTime / 1000}s")
-        destroyWebView()
-        return fixedRequest to extraRequestList
+            if (!shouldExit.get()) {
+                Log.i(TAG, "Web-view timeout after ${totalTime / 1000}s")
+            }
+            return fixedRequest.get() to extraRequestList
+        } finally {
+            destroyWebView()
+        }
     }
 }
 

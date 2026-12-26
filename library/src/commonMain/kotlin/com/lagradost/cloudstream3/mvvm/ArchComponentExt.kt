@@ -103,6 +103,8 @@ fun <T> safe(apiCall: () -> T): T? {
 suspend fun <T> safeAsync(apiCall: suspend () -> T): T? {
     return try {
         apiCall.invoke()
+    } catch (e: CancellationException) {
+        throw e
     } catch (throwable: Throwable) {
         logError(throwable)
         return null
@@ -154,6 +156,8 @@ fun CoroutineScope.launchSafe(
     val obj: suspend CoroutineScope.() -> Unit = {
         try {
             block()
+        } catch (e: CancellationException) {
+            throw e
         } catch (throwable: Throwable) {
             logError(throwable)
         }

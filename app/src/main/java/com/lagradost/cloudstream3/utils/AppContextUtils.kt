@@ -91,8 +91,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.Cache
 import java.io.File
-import java.util.concurrent.Executor
-import java.util.concurrent.Executors
 
 object AppContextUtils {
     fun RecyclerView.isRecyclerScrollable(): Boolean {
@@ -829,14 +827,14 @@ object AppContextUtils {
     }
 
     fun Context.isConnectedToChromecast(): Boolean {
-        if (isCastApiAvailable()) {
-            val executor: Executor = Executors.newSingleThreadExecutor()
-            val castContext = CastContext.getSharedInstance(this, executor)
-            if (castContext.result.castState == CastState.CONNECTED) {
-                return true
-            }
+        if (!isCastApiAvailable()) return false
+        return try {
+            val castContextTask = CastContext.getSharedInstance(this) { it.run() }
+            castContextTask.isSuccessful && castContextTask.result.castState == CastState.CONNECTED
+        } catch (e: Exception) {
+            logError(e)
+            false
         }
-        return false
     }
 
     /**
