@@ -203,32 +203,29 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
     }
 
     private fun View.fade(turnVisible: Boolean) {
+        animate().cancel()
         if (turnVisible) {
             isVisible = true
         }
 
-        this.animate().alpha(if (turnVisible) 0.97f else 0.0f).apply {
-            duration = 200
-            interpolator = DecelerateInterpolator()
-            setListener(object : Animator.AnimatorListener {
-                override fun onAnimationStart(animation: Animator) {
-                }
+        animate()
+            .alpha(if (turnVisible) 0.97f else 0.0f)
+            .translationX(if (turnVisible) 0f else if (isRtl()) -100.0f else 100f)
+            .withLayer()
+            .setDuration(200)
+            .setInterpolator(DecelerateInterpolator())
+            .setListener(object : Animator.AnimatorListener {
+                override fun onAnimationStart(animation: Animator) = Unit
 
                 override fun onAnimationEnd(animation: Animator) {
                     this@fade.isVisible = turnVisible
                 }
 
-                override fun onAnimationCancel(animation: Animator) {
-                }
+                override fun onAnimationCancel(animation: Animator) = Unit
 
-                override fun onAnimationRepeat(animation: Animator) {
-                }
+                override fun onAnimationRepeat(animation: Animator) = Unit
             })
-        }
-        this.animate().translationX(if (turnVisible) 0f else if (isRtl()) -100.0f else 100f).apply {
-            duration = 200
-            interpolator = DecelerateInterpolator()
-        }
+            .start()
     }
 
     private fun toggleEpisodes(show: Boolean) {
@@ -407,6 +404,15 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
             resultRangeSelection.setAdapter()
             resultDubSelection.setAdapter()
             resultRecommendationsFilterSelection.setAdapter()
+            if (isLayout(TV)) {
+                resultEpisodes.itemAnimator = null
+                resultRecommendationsList.itemAnimator = null
+                resultCastItems.itemAnimator = null
+                resultSeasonSelection.itemAnimator = null
+                resultRangeSelection.itemAnimator = null
+                resultDubSelection.itemAnimator = null
+                resultRecommendationsFilterSelection.itemAnimator = null
+            }
 
             resultCastItems.setOnFocusChangeListener { _, hasFocus ->
                 // Always escape focus

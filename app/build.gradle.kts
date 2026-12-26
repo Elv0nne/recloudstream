@@ -212,11 +212,40 @@ android {
         viewBinding = true
     }
 
+    splits {
+        abi {
+            // Produce per-ABI APKs (~55-65% smaller on Android TV boxes by bundling only 1 native ABI
+            // of FFmpeg/nextlib, libass, torrentserver, conscrypt, cronet, zipline) while still
+            // generating the universal APK for full compatibility.
+            isEnable = true
+            reset()
+            include("armeabi-v7a", "arm64-v8a", "x86_64")
+            isUniversalApk = true
+        }
+    }
+
     packaging {
         jniLibs {
             // Enables legacy JNI packaging to reduce APK size (similar to builds before minSdk 23).
             // Note: This may increase app startup time slightly.
             useLegacyPackaging = true
+        }
+        resources {
+            // Strip only dead license/signature/debug-probe metadata; keep kotlin_module,
+            // kotlin_builtins, META-INF/services/**, and publicsuffixes.gz intact for Jackson & plugins.
+            excludes += setOf(
+                "META-INF/LICENSE*",
+                "META-INF/NOTICE*",
+                "META-INF/DEPENDENCIES",
+                "META-INF/AL2.0",
+                "META-INF/LGPL2.1",
+                "META-INF/INDEX.LIST",
+                "META-INF/*.DSA",
+                "META-INF/*.RSA",
+                "META-INF/*.SF",
+                "META-INF/io.netty.versions.properties",
+                "DebugProbesKt.bin",
+            )
         }
     }
 

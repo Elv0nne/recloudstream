@@ -23,8 +23,14 @@ fun RecyclerView?.setLinearListLayout(
 ) {
     if (this == null) return
     val ctx = this.context ?: return
-    this.layoutManager = (this.layoutManager as? LinearListLayout ?: LinearListLayout(ctx)).apply {
-        if (isHorizontal) setHorizontal() else setVertical()
+    val existing = this.layoutManager as? LinearListLayout
+    val lm = (existing ?: LinearListLayout(ctx)).apply {
+        if (isHorizontal) {
+            setHorizontal()
+            initialPrefetchItemCount = if (isLayout(TV)) 8 else 4
+        } else {
+            setVertical()
+        }
         nextFocusLeft =
             if (nextLeft == FOCUS_INHERIT) this@setLinearListLayout.nextFocusLeftId else nextLeft
         nextFocusRight =
@@ -33,6 +39,9 @@ fun RecyclerView?.setLinearListLayout(
             if (nextUp == FOCUS_INHERIT) this@setLinearListLayout.nextFocusUpId else nextUp
         nextFocusDown =
             if (nextDown == FOCUS_INHERIT) this@setLinearListLayout.nextFocusDownId else nextDown
+    }
+    if (existing == null) {
+        this.layoutManager = lm
     }
 }
 

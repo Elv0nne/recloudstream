@@ -32,6 +32,30 @@ import com.lagradost.cloudstream3.utils.getImageFromDrawable
 
 object SearchResultBuilder {
     private val showCache: MutableMap<String, Boolean> = mutableMapOf()
+    private var showSubCached: Boolean = false
+    private var showDubCached: Boolean = false
+    private var showTitleCached: Boolean = false
+    private var showEpisodeTextCached: Boolean = false
+    private var showHdCached: Boolean = false
+    private var showRatingViewCached: Boolean = false
+    private var cachedDubTintColor: Int = 0
+    private var cachedDubTintList: ColorStateList? = null
+
+    private class CardViewRefs(itemView: View) {
+        val cardView: ImageView = itemView.findViewById(R.id.imageView)
+        val cardText: TextView? = itemView.findViewById(R.id.imageText)
+        val textIsDub: TextView? = itemView.findViewById(R.id.text_is_dub)
+        val textIsSub: TextView? = itemView.findViewById(R.id.text_is_sub)
+        val textFlag: TextView? = itemView.findViewById(R.id.text_flag)
+        val rating: TextView? = itemView.findViewById(R.id.text_rating)
+        val textQuality: TextView? = itemView.findViewById(R.id.text_quality)
+        val shadow: View? = itemView.findViewById(R.id.title_shadow)
+        val bg: CardView = itemView.findViewById(R.id.background_card)
+        val bar: ProgressBar? = itemView.findViewById(R.id.watchProgress)
+        val playImg: ImageView? = itemView.findViewById(R.id.search_item_download_play)
+        val episodeText: TextView? = itemView.findViewById(R.id.episode_text)
+        var tvConfigured: Boolean = false
+    }
 
     fun updateCache(context: Context?) {
         if (context == null) return
@@ -40,6 +64,12 @@ object SearchResultBuilder {
         for (k in context.resources.getStringArray(R.array.poster_ui_options_values)) {
             showCache[k] = settingsManager.getBoolean(k, showCache[k] ?: true)
         }
+        showSubCached = showCache[context.getString(R.string.show_sub_key)] ?: false
+        showDubCached = showCache[context.getString(R.string.show_dub_key)] ?: false
+        showTitleCached = showCache[context.getString(R.string.show_title_key)] ?: false
+        showEpisodeTextCached = showCache[context.getString(R.string.show_episode_text_key)] ?: false
+        showHdCached = showCache[context.getString(R.string.show_hd_key)] ?: false
+        showRatingViewCached = showCache[context.getString(R.string.show_rating_key)] ?: false
     }
 
     @SuppressLint("StringFormatInvalid")
@@ -52,22 +82,34 @@ object SearchResultBuilder {
         nextFocusDown: Int? = null,
         colorCallback: ((Palette) -> Unit)? = null
     ) {
-        val cardView: ImageView = itemView.findViewById(R.id.imageView)
-        val cardText: TextView? = itemView.findViewById(R.id.imageText)
+        val refs = (itemView.getTag(R.id.background_card) as? CardViewRefs)
+            ?: CardViewRefs(itemView).also { itemView.setTag(R.id.background_card, it) }
 
-        val textIsDub: TextView? = itemView.findViewById(R.id.text_is_dub)
-        val textIsSub: TextView? = itemView.findViewById(R.id.text_is_sub)
-        val textFlag: TextView? = itemView.findViewById(R.id.text_flag)
-        val rating: TextView? = itemView.findViewById(R.id.text_rating)
+        val cardView = refs.cardView
+        val cardText = refs.cardText
+        val textIsDub = refs.textIsDub
+        val textIsSub = refs.textIsSub
+        val textFlag = refs.textFlag
+        val rating = refs.rating
+        val textQuality = refs.textQuality
+        val shadow = refs.shadow
+        val bg = refs.bg
+        val bar = refs.bar
+        val playImg = refs.playImg
+        val episodeText = refs.episodeText
 
-        val textQuality: TextView? = itemView.findViewById(R.id.text_quality)
-        val shadow: View? = itemView.findViewById(R.id.title_shadow)
-
-        val bg: CardView = itemView.findViewById(R.id.background_card)
-
-        val bar: ProgressBar? = itemView.findViewById(R.id.watchProgress)
-        val playImg: ImageView? = itemView.findViewById(R.id.search_item_download_play)
-        val episodeText: TextView? = itemView.findViewById(R.id.episode_text)
+        // On TV, eliminate 10dp dynamic CardView drop shadows on 25-35 visible cards per frame
+        if (!refs.tvConfigured) {
+            refs.tvConfigured = true
+            bg.isFocusable = false
+            bg.isFocusableInTouchMode = false
+            if (isLayout(TV)) {
+                bg.cardElevation = 0f
+                bg.elevation = 0f
+                itemView.isFocusableInTouchMode = true
+                itemView.isFocusable = true
+            }
+        }
 
         // Do logic
 
@@ -79,13 +121,12 @@ object SearchResultBuilder {
         rating?.isVisible = false
         episodeText?.isVisible = false
 
-        val showSub = showCache[textIsDub?.context?.getString(R.string.show_sub_key)] ?: false
-        val showDub = showCache[textIsDub?.context?.getString(R.string.show_dub_key)] ?: false
-        val showTitle = showCache[cardText?.context?.getString(R.string.show_title_key)] ?: false
-        val showEpisodeText = showCache[cardText?.context?.getString(R.string.show_episode_text_key)] ?: false
-        val showHd = showCache[textQuality?.context?.getString(R.string.show_hd_key)] ?: false
-        val showRatingView =
-            showCache[textQuality?.context?.getString(R.string.show_rating_key)] ?: false
+        val showSub = showSubCached
+        val showDub = showDubCached
+        val showTitle = showTitleCached
+        val showEpisodeText = showEpisodeTextCached
+        val showHd = showHdCached
+        val showRatingView = showRatingViewCached
         if (card is SyncAPI.LibraryItem) {
             val ratingText = card.personalRating?.toStringNull(0.1, 10, 1)
             val showRating = !ratingText.isNullOrBlank()
@@ -173,8 +214,6 @@ object SearchResultBuilder {
             }
         }
 
-        bg.isFocusable = false
-        bg.isFocusableInTouchMode = false
         if (!isLayout(TV)) {
             bg.setOnClickListener {
                 click(it)
@@ -184,9 +223,6 @@ object SearchResultBuilder {
                 return@setOnLongClickListener true
             }
         }
-        //
-        //
-        //
 
         itemView.setOnClickListener {
             click(it)
@@ -199,43 +235,10 @@ object SearchResultBuilder {
             itemView.nextFocusDownId = nextFocusDown
         }
 
-        /*when (nextFocusBehavior) {
-            true -> itemView.nextFocusLeftId = bg.id
-            false -> itemView.nextFocusRightId = bg.id
-            null -> {
-                bg.nextFocusRightId = -1
-                bg.nextFocusLeftId = -1
-            }
-        }*/
-
-        /*if (nextFocusUp != null) {
-            bg.nextFocusUpId = nextFocusUp
-        }
-
-        if (nextFocusDown != null) {
-            bg.nextFocusDownId = nextFocusDown
-        }
-
-        */
-
-        if (isLayout(TV)) {
-            // bg.isFocusable = true
-            // bg.isFocusableInTouchMode = true
-            // bg.touchscreenBlocksFocus = false
-            itemView.isFocusableInTouchMode = true
-            itemView.isFocusable = true
-        }
-
-        /**/
-
         itemView.setOnLongClickListener {
             longClick(it)
             return@setOnLongClickListener true
         }
-
-        /*bg.setOnFocusChangeListener { view, b ->
-            focus(view, b)
-        }*/
 
         itemView.setOnFocusChangeListener { view, b ->
             focus(view, b)
@@ -303,28 +306,42 @@ object SearchResultBuilder {
             }
         }
 
-        // This is the logic for making the rounded corners more round on the top and bottom element
-        // a bit dirty to do memory allocation, but it makes it more extensible and is easier to reason about
-        // then a large if statement
-
-        // Requires that the ordering here is the same as in the xml
-        val boxes = arrayListOf<TextView>()
-        for (view in arrayOf(textIsDub, textIsSub, rating)) {
-            if (view?.isVisible == true) {
-                boxes.add(view)
+        // Zero-allocation rounded-corner assignment for the up to 3 stacked badges
+        // (ordering matches XML: textIsDub -> textIsSub -> rating).
+        val firstBox = when {
+            textIsDub?.isVisible == true -> textIsDub
+            textIsSub?.isVisible == true -> textIsSub
+            rating?.isVisible == true -> rating
+            else -> null
+        }
+        val lastBox = when {
+            rating?.isVisible == true -> rating
+            textIsSub?.isVisible == true -> textIsSub
+            textIsDub?.isVisible == true -> textIsDub
+            else -> null
+        }
+        if (firstBox != null && lastBox != null) {
+            if (firstBox === lastBox) {
+                firstBox.setBackgroundResource(R.drawable.bg_color_both)
+            } else {
+                firstBox.setBackgroundResource(R.drawable.bg_color_top)
+                if (textIsSub?.isVisible == true && textIsSub !== firstBox && textIsSub !== lastBox) {
+                    textIsSub.setBackgroundResource(R.drawable.bg_color_center)
+                }
+                lastBox.setBackgroundResource(R.drawable.bg_color_bottom)
             }
         }
-        if (boxes.size == 1) {
-            boxes[0].setBackgroundResource(R.drawable.bg_color_both)
-        } else if (boxes.size > 1) {
-            boxes[0].setBackgroundResource(R.drawable.bg_color_top)
-            for (i in 1 until boxes.size) {
-                boxes[i].setBackgroundResource(R.drawable.bg_color_center)
+        if (textIsDub != null && textIsDub.isVisible) {
+            val color = textIsDub.context.colorFromAttribute(R.attr.textColor)
+            val tintList = if (cachedDubTintList != null && cachedDubTintColor == color) {
+                cachedDubTintList
+            } else {
+                ColorStateList.valueOf(color).also {
+                    cachedDubTintColor = color
+                    cachedDubTintList = it
+                }
             }
-            boxes[boxes.size - 1].setBackgroundResource(R.drawable.bg_color_bottom)
-        }
-        textIsDub?.apply {
-            backgroundTintList = ColorStateList.valueOf(context.colorFromAttribute(R.attr.textColor))
+            textIsDub.backgroundTintList = tintList
         }
     }
 }

@@ -614,6 +614,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
     }
 
     override fun onDestroyView() {
+        lastTvRailFocusTarget = null
         (activity as? ComponentActivity)?.detachBackPressedCallback("HomeFragment_BackPress")
         bottomSheetDialog?.ownHide()
         super.onDestroyView()
@@ -696,6 +697,10 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 homeViewModel, accountViewModel
             )
             homeMasterRecycler.setRecycledViewPool(ParentItemAdapter.sharedPool)
+            if (isLayout(TV)) {
+                homeMasterRecycler.itemAnimator = null
+                homeMasterRecycler.setItemViewCacheSize(4)
+            }
             homeMasterRecycler.adapter = homeMasterAdapter
 
             homeApiFab.isVisible = isLayout(PHONE)
@@ -746,6 +751,8 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             }
 
 
+            val headerLoc = IntArray(2)
+            val headerOffsetPx = 60.toPx.toFloat()
             homeMasterRecycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
                 override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                     if (isLayout(PHONE)) {
@@ -767,34 +774,16 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
                         if (view == null) {
                             // The first view is not visible, so we can assume we have scrolled past it
-                            scrollParent.isVisible = false
+                            if (scrollParent.isVisible) scrollParent.isVisible = false
                         } else {
-                            // A bit weird, but this is a major limitation we are working around here
-                            // 1. We cant have a real parent to the recyclerview as android cant layout that without lagging
-                            // 2. We cant put the view in the recyclerview, as it should always be shown
-                            // 3. We cant mirror the view in the recyclerview as then it causes focus issues when swaping out the mirror view
-                            //
-                            // This means that if we want to have a parent view to the recyclerview we are out of luck
-                            // Instead this uses getLocationInWindow to calculate how much the view should be scrolled
-                            // as recyclerView has no scrollY (always 0)
-                            //
-                            // Then it manually "scrolls" it to the correct position
-                            //
-                            // Hopefully getLocationInWindow acts correctly on all devices
-                            val rect = IntArray(2)
-                            view.getLocationInWindow(rect)
-                            scrollParent.isVisible = true
-                            scrollParent.translationY = rect[1].toFloat() - 60.toPx
+                            view.getLocationInWindow(headerLoc)
+                            val ty = headerLoc[1].toFloat() - headerOffsetPx
+                            if (!scrollParent.isVisible) scrollParent.isVisible = true
+                            scrollParent.translationY = ty
 
                             // Move the TV layout real time clock out of the way too
-                            // We check if we have the correct layout and if the clock is enabled
-                            if(isLayout(TV) && binding.homeClock.isVisible) {
-                                val scrollParent = binding.homeClock
-
-                                val rect = IntArray(2)
-                                view.getLocationInWindow(rect)
-                                scrollParent.isVisible = true
-                                scrollParent.translationY = rect[1].toFloat() - 60.toPx
+                            if (isLayout(TV) && binding.homeClock.isVisible) {
+                                binding.homeClock.translationY = ty
                             }
                         }
                     }
@@ -978,6 +967,8 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         }*/
     }
 
+    private var lastTvRailFocusTarget: Int? = null
+
     private fun updateTvRailFocus() {
         if (!isLayout(TV or EMULATOR)) return
         // home_api_holder is glued to the header row's top by the mirror logic in
@@ -988,7 +979,9 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         val target =
             if (holder != null && holder.isVisible && holder.y >= 0f) R.id.home_change_api
             else View.NO_ID
+        if (target == lastTvRailFocusTarget) return
         val rail = activity?.findViewById<View>(R.id.nav_rail_view) ?: return
+        lastTvRailFocusTarget = target
         rail.nextFocusRightId = target
         for (focusView in arrayOf(
             R.id.navigation_downloads,

@@ -1,6 +1,5 @@
 package com.lagradost.cloudstream3.ui.player
 
-import android.animation.ObjectAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Dialog
@@ -22,7 +21,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.animation.AccelerateDecelerateInterpolator
-import android.view.animation.AlphaAnimation
 import android.view.animation.DecelerateInterpolator
 import android.widget.LinearLayout
 import androidx.annotation.OptIn
@@ -287,17 +285,25 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         }
 
     private fun View.animateY(value: Float) {
-        ObjectAnimator.ofFloat(this, "translationY", value).apply {
-            duration = 200
-            start()
-        }
+        animate()
+            .translationY(value)
+            .setDuration(if (isLayout(TV)) 120L else 200L)
+            .start()
     }
 
     private fun View.animateX(value: Float) {
-        ObjectAnimator.ofFloat(this, "translationX", value).apply {
-            duration = 200
-            start()
-        }
+        animate()
+            .translationX(value)
+            .setDuration(if (isLayout(TV)) 120L else 200L)
+            .start()
+    }
+
+    private fun View.fadeAlpha(fadeTo: Float) {
+        animate()
+            .alpha(fadeTo)
+            .withLayer()
+            .setDuration(100L)
+            .start()
     }
 
     protected fun animateLayoutChanges() {
@@ -337,10 +343,6 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             }
 
             val fadeTo = if (isShowing) 1f else 0f
-            val fadeAnimation = AlphaAnimation(1f - fadeTo, fadeTo)
-
-            fadeAnimation.duration = 100
-            fadeAnimation.fillAfter = true
 
             animateLayoutChangesForSubtitles()
 
@@ -351,13 +353,13 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             if (!isLocked) {
                 playerHostView?.gestureHelper?.animateCenterControls(fadeTo)
                 shadowOverlay.isVisible = true
-                shadowOverlay.startAnimation(fadeAnimation)
-                downloadBothHeader.startAnimation(fadeAnimation)
+                shadowOverlay.fadeAlpha(fadeTo)
+                downloadBothHeader.fadeAlpha(fadeTo)
             }
 
-            bottomPlayerBar.startAnimation(fadeAnimation)
-            playerOpenSource.startAnimation(fadeAnimation)
-            playerTopHolder.startAnimation(fadeAnimation)
+            bottomPlayerBar.fadeAlpha(fadeTo)
+            playerOpenSource.fadeAlpha(fadeTo)
+            playerTopHolder.fadeAlpha(fadeTo)
         }
     }
 
@@ -1005,43 +1007,39 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         val fadeTo = if (isLocked) 0f else 1f
         playerHostView?.gestureHelper?.animateCenterControls(fadeTo)
         playerBinding?.apply {
-            val fadeAnimation = AlphaAnimation(playerVideoTitleHolder.alpha, fadeTo).apply {
-                duration = 100
-                fillAfter = true
-            }
-
             updateUIVisibility()
-            downloadBothHeader.startAnimation(fadeAnimation)
+            downloadBothHeader.fadeAlpha(fadeTo)
 
             if (hasEpisodes)
-                playerEpisodesButton.startAnimation(fadeAnimation)
-            // player_media_route_button?.startAnimation(fadeAnimation)
-            // video_bar.startAnimation(fadeAnimation)
+                playerEpisodesButton.fadeAlpha(fadeTo)
 
             // TITLE
-            playerVideoTitleRez.startAnimation(fadeAnimation)
-            playerVideoInfo.startAnimation(fadeAnimation)
-            playerEpisodeFiller.startAnimation(fadeAnimation)
-            playerVideoTitleHolder.startAnimation(fadeAnimation)
-            playerTopHolder.startAnimation(fadeAnimation)
+            playerVideoTitleRez.fadeAlpha(fadeTo)
+            playerVideoInfo.fadeAlpha(fadeTo)
+            playerEpisodeFiller.fadeAlpha(fadeTo)
+            playerVideoTitleHolder.fadeAlpha(fadeTo)
+            playerTopHolder.fadeAlpha(fadeTo)
             // BOTTOM
-            playerLockHolder.startAnimation(fadeAnimation)
-            // player_go_back_holder?.startAnimation(fadeAnimation)
+            playerLockHolder.fadeAlpha(fadeTo)
             shadowOverlay.isVisible = true
-            shadowOverlay.startAnimation(fadeAnimation)
+            shadowOverlay.fadeAlpha(fadeTo)
         }
         updateLockUI()
     }
 
+    private var cachedLimitTitle: Int? = null
+
     private fun updateUIVisibility() {
         val isGone = isLocked || !isShowing
         var togglePlayerTitleGone = isGone
-        context?.let {
+        val limitTitle = cachedLimitTitle ?: context?.let {
             val settingsManager = PreferenceManager.getDefaultSharedPreferences(it)
-            val limitTitle = settingsManager.getInt(getString(R.string.prefer_limit_title_key), 0)
-            if (limitTitle < 0) {
-                togglePlayerTitleGone = true
+            settingsManager.getInt(getString(R.string.prefer_limit_title_key), 0).also { v ->
+                cachedLimitTitle = v
             }
+        } ?: 0
+        if (limitTitle < 0) {
+            togglePlayerTitleGone = true
         }
         playerBinding?.apply {
             playerLockHolder.isGone = isGone

@@ -85,10 +85,18 @@ object GithubReleases : GithubRepository {
             headers = defaultHeaders
         ).parsed<GithubRelease>()
 
-        // Find the first correct asset, given that we might have other binaries we release in the same version
-        val foundAsset = latestRelease.assets.firstOrNull { asset ->
+        // Prefer the smallest ABI-specific APK matching this device when split APKs are published,
+        // falling back to universal and finally the first matching APK asset.
+        val matchingAssets = latestRelease.assets.filter { asset ->
             asset.contentType == contentType
         }
+        val foundAsset = android.os.Build.SUPPORTED_ABIS.firstNotNullOfOrNull { abi ->
+            matchingAssets.firstOrNull { asset ->
+                asset.name.contains(abi, ignoreCase = true)
+            }
+        } ?: matchingAssets.firstOrNull { asset ->
+            asset.name.contains("universal", ignoreCase = true)
+        } ?: matchingAssets.firstOrNull()
 
         if (foundAsset == null) {
             throw FileNotFoundException()

@@ -432,15 +432,15 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         fun centerView(view: View?) {
             if (view == null) return
             try {
-                Log.v(TAG, "centerView: $view")
+                if (BuildConfig.DEBUG) Log.v(TAG, "centerView: $view")
                 val r = Rect(0, 0, 0, 0)
                 view.getDrawingRect(r)
                 val x = r.centerX()
                 val y = r.centerY()
                 val dx = r.width() / 2 //screenWidth / 2
                 val dy = screenHeight / 2
-                val r2 = Rect(x - dx, y - dy, x + dx, y + dy)
-                view.requestRectangleOnScreen(r2, false)
+                r.set(x - dx, y - dy, x + dx, y + dy)
+                view.requestRectangleOnScreen(r, false)
                 // TvFocus.current =TvFocus.current.copy(y=y.toFloat())
             } catch (_: Throwable) {
             }
@@ -1257,7 +1257,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
                 if (isLayout(TV)) {
                     // Put here any button you don't want focusing it to center the view
-                    val exceptionButtons = listOf(
+                    val exceptionButtons = hashSetOf(
                         //R.id.home_preview_play_btt,
                         R.id.home_preview_info_btt,
                         R.id.home_preview_hidden_next_focus,

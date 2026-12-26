@@ -135,6 +135,9 @@ object AppContextUtils {
     }
 
     private fun getHtmlText(text: String): Spanned {
+        if (text.isEmpty() || ('<' !in text && '&' !in text && '\n' !in text)) {
+            return text.toSpanned()
+        }
         return try {
             // I have no idea if this can throw any error, but I dont want to try
             HtmlCompat.fromHtml(

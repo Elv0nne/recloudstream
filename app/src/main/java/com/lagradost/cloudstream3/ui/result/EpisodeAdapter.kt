@@ -90,10 +90,27 @@ class EpisodeAdapter(
             return VideoClickActionHolder.uniqueIdToId(playerPref) ?: ACTION_PLAY_EPISODE_IN_PLAYER
         }
 
+        private var cachedDateLocale: Locale? = null
+        private var cachedDateFormat: DateFormat? = null
+
+        private fun formatAirDate(airDateMs: Long): String {
+            val locale = Locale.getDefault()
+            val fmt = if (cachedDateFormat != null && cachedDateLocale == locale) {
+                cachedDateFormat!!
+            } else {
+                SimpleDateFormat.getDateInstance(DateFormat.LONG, locale).also {
+                    cachedDateLocale = locale
+                    cachedDateFormat = it
+                }
+            }
+            return fmt.format(Date(airDateMs))
+        }
+
         val sharedPool =
             newSharedPool {
-                setMaxRecycledViews(HAS_POSTER or CONTENT, 10)
-                setMaxRecycledViews(HAS_NO_POSTER or CONTENT, 10)
+                val cap = if (isLayout(TV)) 24 else 12
+                setMaxRecycledViews(HAS_POSTER or CONTENT, cap)
+                setMaxRecycledViews(HAS_NO_POSTER or CONTENT, cap)
             }
     }
 
@@ -147,9 +164,19 @@ class EpisodeAdapter(
                     if (isLayout(TV or EMULATOR)) TV_EP_SIZE.toPx else ViewGroup.LayoutParams.MATCH_PARENT
 
                 binding.apply {
-                    episodeLinHolder.layoutParams.width = setWidth
-                    episodeHolderLarge.layoutParams.width = setWidth
-                    episodeHolder.layoutParams.width = setWidth
+                    if (episodeLinHolder.layoutParams.width != setWidth) {
+                        episodeLinHolder.layoutParams.width = setWidth
+                    }
+                    if (episodeHolderLarge.layoutParams.width != setWidth) {
+                        episodeHolderLarge.layoutParams.width = setWidth
+                    }
+                    if (episodeHolder.layoutParams.width != setWidth) {
+                        episodeHolder.layoutParams.width = setWidth
+                    }
+                    if (isLayout(TV)) {
+                        episodeHolderLarge.cardElevation = 0f
+                        episodeHolderLarge.elevation = 0f
+                    }
 
                     if (isLayout(PHONE or EMULATOR) && CommonActivity.appliedTheme == R.style.AmoledMode) {
                         episodeHolderLarge.radius = 0.0f
@@ -157,57 +184,59 @@ class EpisodeAdapter(
                     }
 
                     downloadButton.isVisible = hasDownloadSupport
-                    downloadButton.setDefaultClickListener(
-                        DownloadObjects.DownloadEpisodeCached(
-                            name = item.name,
-                            poster = item.poster,
-                            episode = item.episode,
-                            season = item.season,
-                            id = item.id,
-                            parentId = item.parentId,
-                            score = item.score,
-                            description = item.description,
-                            cacheTime = System.currentTimeMillis(),
-                        ), null
-                    ) {
-                        when (it.action) {
-                            DOWNLOAD_ACTION_DOWNLOAD -> {
-                                clickCallback.invoke(
-                                    EpisodeClickEvent(
-                                        position,
-                                        ACTION_DOWNLOAD_EPISODE,
-                                        item
+                    if (hasDownloadSupport) {
+                        downloadButton.setDefaultClickListener(
+                            DownloadObjects.DownloadEpisodeCached(
+                                name = item.name,
+                                poster = item.poster,
+                                episode = item.episode,
+                                season = item.season,
+                                id = item.id,
+                                parentId = item.parentId,
+                                score = item.score,
+                                description = item.description,
+                                cacheTime = System.currentTimeMillis(),
+                            ), null
+                        ) {
+                            when (it.action) {
+                                DOWNLOAD_ACTION_DOWNLOAD -> {
+                                    clickCallback.invoke(
+                                        EpisodeClickEvent(
+                                            position,
+                                            ACTION_DOWNLOAD_EPISODE,
+                                            item
+                                        )
                                     )
-                                )
-                            }
+                                }
 
-                            DOWNLOAD_ACTION_LONG_CLICK -> {
-                                clickCallback.invoke(
-                                    EpisodeClickEvent(
-                                        position,
-                                        ACTION_DOWNLOAD_MIRROR,
-                                        item
+                                DOWNLOAD_ACTION_LONG_CLICK -> {
+                                    clickCallback.invoke(
+                                        EpisodeClickEvent(
+                                            position,
+                                            ACTION_DOWNLOAD_MIRROR,
+                                            item
+                                        )
                                     )
-                                )
-                            }
+                                }
 
-                            else -> {
-                                downloadClickCallback.invoke(it)
+                                else -> {
+                                    downloadClickCallback.invoke(it)
+                                }
                             }
                         }
-                    }
 
-                    val status = VideoDownloadManager.downloadStatus[item.id]
-                    downloadButton.resetView()
-                    downloadButton.setPersistentId(item.id)
-                    downloadButton.setStatus(status)
+                        val status = VideoDownloadManager.downloadStatus[item.id]
+                        downloadButton.resetView()
+                        downloadButton.setPersistentId(item.id)
+                        downloadButton.setStatus(status)
+                    }
 
                     val name =
                         if (item.name == null) "${episodeText.context.getString(R.string.episode)} ${item.episode}" else "${item.episode}. ${item.name}"
                     episodeFiller.isVisible = item.isFiller == true
                     episodeText.text =
                         name//if(card.isFiller == true) episodeText.context.getString(R.string.filler).format(name) else name
-                    episodeText.isSelected = true // is needed for text repeating
+                    episodeText.isSelected = !isLayout(TV) // avoid 10 simultaneous marquee tickers on TV
 
                     if (item.videoWatchState == VideoWatchState.Watched) {
                         // This cannot be done in getDisplayPosition() as when you have not watched something
@@ -310,13 +339,7 @@ class EpisodeAdapter(
                             episodePlayIcon.isVisible = true
                             episodeUpcomingIcon.isVisible = false
 
-                            val formattedAirDate = SimpleDateFormat.getDateInstance(
-                                DateFormat.LONG,
-                                Locale.getDefault()
-                            ).apply {
-                            }.format(Date(item.airDate))
-
-                            episodeDate.setText(txt(formattedAirDate))
+                            episodeDate.setText(txt(formatAirDate(item.airDate)))
                         }
                     } else {
                         episodeUpcomingIcon.isVisible = false
@@ -371,64 +394,67 @@ class EpisodeAdapter(
             }
 
             is ResultEpisodeBinding -> {
-                binding.episodeHolder.layoutParams.apply {
-                    width =
-                        if (isLayout(TV or EMULATOR)) TV_EP_SIZE.toPx else ViewGroup.LayoutParams.MATCH_PARENT
+                val setWidth =
+                    if (isLayout(TV or EMULATOR)) TV_EP_SIZE.toPx else ViewGroup.LayoutParams.MATCH_PARENT
+                if (binding.episodeHolder.layoutParams.width != setWidth) {
+                    binding.episodeHolder.layoutParams.width = setWidth
                 }
 
                 binding.apply {
                     downloadButton.isVisible = hasDownloadSupport
-                    downloadButton.setDefaultClickListener(
-                        DownloadObjects.DownloadEpisodeCached(
-                            name = item.name,
-                            poster = item.poster,
-                            episode = item.episode,
-                            season = item.season,
-                            id = item.id,
-                            parentId = item.parentId,
-                            score = item.score,
-                            description = item.description,
-                            cacheTime = System.currentTimeMillis(),
-                        ), null
-                    ) {
-                        when (it.action) {
-                            DOWNLOAD_ACTION_DOWNLOAD -> {
-                                clickCallback.invoke(
-                                    EpisodeClickEvent(
-                                        position,
-                                        ACTION_DOWNLOAD_EPISODE,
-                                        item
+                    if (hasDownloadSupport) {
+                        downloadButton.setDefaultClickListener(
+                            DownloadObjects.DownloadEpisodeCached(
+                                name = item.name,
+                                poster = item.poster,
+                                episode = item.episode,
+                                season = item.season,
+                                id = item.id,
+                                parentId = item.parentId,
+                                score = item.score,
+                                description = item.description,
+                                cacheTime = System.currentTimeMillis(),
+                            ), null
+                        ) {
+                            when (it.action) {
+                                DOWNLOAD_ACTION_DOWNLOAD -> {
+                                    clickCallback.invoke(
+                                        EpisodeClickEvent(
+                                            position,
+                                            ACTION_DOWNLOAD_EPISODE,
+                                            item
+                                        )
                                     )
-                                )
-                            }
+                                }
 
-                            DOWNLOAD_ACTION_LONG_CLICK -> {
-                                clickCallback.invoke(
-                                    EpisodeClickEvent(
-                                        position,
-                                        ACTION_DOWNLOAD_MIRROR,
-                                        item
+                                DOWNLOAD_ACTION_LONG_CLICK -> {
+                                    clickCallback.invoke(
+                                        EpisodeClickEvent(
+                                            position,
+                                            ACTION_DOWNLOAD_MIRROR,
+                                            item
+                                        )
                                     )
-                                )
-                            }
+                                }
 
-                            else -> {
-                                downloadClickCallback.invoke(it)
+                                else -> {
+                                    downloadClickCallback.invoke(it)
+                                }
                             }
                         }
-                    }
 
-                    val status = VideoDownloadManager.downloadStatus[item.id]
-                    downloadButton.resetView()
-                    downloadButton.setPersistentId(item.id)
-                    downloadButton.setStatus(status)
+                        val status = VideoDownloadManager.downloadStatus[item.id]
+                        downloadButton.resetView()
+                        downloadButton.setPersistentId(item.id)
+                        downloadButton.setStatus(status)
+                    }
 
                     val name =
                         if (item.name == null) "${episodeText.context.getString(R.string.episode)} ${item.episode}" else "${item.episode}. ${item.name}"
                     episodeFiller.isVisible = item.isFiller == true
                     episodeText.text =
                         name//if(card.isFiller == true) episodeText.context.getString(R.string.filler).format(name) else name
-                    episodeText.isSelected = true // is needed for text repeating
+                    episodeText.isSelected = !isLayout(TV) // avoid simultaneous marquee tickers on TV
 
                     if (item.videoWatchState == VideoWatchState.Watched) {
                         episodePlayIcon.setImageResource(R.drawable.ic_baseline_check_24)

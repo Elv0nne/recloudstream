@@ -16,7 +16,9 @@ import com.lagradost.cloudstream3.ui.BaseAdapter
 import com.lagradost.cloudstream3.ui.BaseDiffCallback
 import com.lagradost.cloudstream3.ui.ViewHolderState
 import com.lagradost.cloudstream3.ui.home.getSafeParcelable
+import com.lagradost.cloudstream3.ui.search.SearchAdapter
 import com.lagradost.cloudstream3.ui.search.SearchClickCallback
+import com.lagradost.cloudstream3.ui.setRecycledViewPool
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
@@ -78,6 +80,10 @@ class ViewpagerAdapter(
         binding.pageRecyclerview.apply {
             spanCount = binding.root.context.getSpanCount()
             if (adapter == null) { //  || rebind
+                setRecycledViewPool(SearchAdapter.sharedPool)
+                if (isLayout(TV)) {
+                    itemAnimator = null
+                }
                 // Only add the items after it has been attached since the items rely on ItemWidth
                 // Which is only determined after the recyclerview is attached.
                 // If this fails then item height becomes 0 when there is only one item
@@ -95,20 +101,23 @@ class ViewpagerAdapter(
             }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                var cachedAppBar: AppBarLayout? = null
+                var lastExpanded: Boolean? = null
                 setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
                     val diff = scrollY - oldScrollY
+                    if (diff == 0) return@setOnScrollChangeListener
 
                     //Expand the top Appbar based on scroll direction up/down, simulate phone behavior
                     if (isLayout(TV or EMULATOR)) {
-                        binding.root.rootView.findViewById<AppBarLayout>(R.id.search_bar)
-                            ?.apply {
-                                if (diff <= 0)
-                                    setExpanded(true)
-                                else
-                                    setExpanded(false)
-                            }
+                        val shouldExpand = diff < 0
+                        if (lastExpanded != shouldExpand) {
+                            lastExpanded = shouldExpand
+                            val bar = cachedAppBar ?: binding.root.rootView
+                                .findViewById<AppBarLayout>(R.id.search_bar)
+                                ?.also { cachedAppBar = it }
+                            bar?.setExpanded(shouldExpand)
+                        }
                     }
-                    if (diff == 0) return@setOnScrollChangeListener
 
                     scrollCallback.invoke(diff > 0)
                 }

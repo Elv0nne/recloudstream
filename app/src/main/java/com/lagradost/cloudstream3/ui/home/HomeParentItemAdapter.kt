@@ -48,10 +48,14 @@ open class ParentItemAdapter(
 ) {
     companion object {
         val sharedPool =
-            newSharedPool { setMaxRecycledViews(CONTENT, 4) }
+            newSharedPool { setMaxRecycledViews(CONTENT, if (isLayout(TV)) 8 else 4) }
     }
 
     data class ParentItemHolder(val binding: ViewBinding) : ViewHolderState<Bundle>(binding) {
+        var currentListName: String = ""
+        var expandCount: Int = 0
+        var scrollListenerAttached: Boolean = false
+
         override fun save(): Bundle = Bundle().apply {
             val recyclerView = (binding as? HomepageParentBinding)?.homeChildRecyclerview
             putParcelable(
@@ -99,6 +103,10 @@ open class ParentItemAdapter(
             val currentAdapter = homeChildRecyclerview.adapter as? HomeChildItemAdapter
             if (currentAdapter == null) {
                 homeChildRecyclerview.setRecycledViewPool(HomeChildItemAdapter.sharedPool)
+                homeChildRecyclerview.setHasFixedSize(true)
+                if (isLayout(TV)) {
+                    homeChildRecyclerview.itemAnimator = null
+                }
                 homeChildRecyclerview.adapter = HomeChildItemAdapter(
                     id = id + position + 100,
                     clickCallback = clickCallback,
@@ -127,36 +135,33 @@ open class ParentItemAdapter(
             )
             homeChildMoreInfo.text = info.name
 
-            homeChildRecyclerview.addOnScrollListener(object :
-                RecyclerView.OnScrollListener() {
-                var expandCount = 0
-                val name = item.list.name
+            val parentHolder = holder as? ParentItemHolder
+            if (parentHolder != null) {
+                parentHolder.currentListName = info.name
+                parentHolder.expandCount = 0
+                if (!parentHolder.scrollListenerAttached) {
+                    parentHolder.scrollListenerAttached = true
+                    homeChildRecyclerview.addOnScrollListener(object :
+                        RecyclerView.OnScrollListener() {
+                        override fun onScrollStateChanged(
+                            recyclerView: RecyclerView,
+                            newState: Int
+                        ) {
+                            super.onScrollStateChanged(recyclerView, newState)
 
-                override fun onScrollStateChanged(
-                    recyclerView: RecyclerView,
-                    newState: Int
-                ) {
-                    super.onScrollStateChanged(recyclerView, newState)
+                            val adapter = recyclerView.adapter
+                            if (adapter !is HomeChildItemAdapter) return
 
-                    val adapter = recyclerView.adapter
-                    if (adapter !is HomeChildItemAdapter) return
-
-                    val count = adapter.itemCount
-                    val hasNext = adapter.hasNext
-                    /*println(
-                        "scolling ${recyclerView.isRecyclerScrollable()} ${
-                            recyclerView.canScrollHorizontally(
-                                1
-                            )
-                        }"
-                    )*/
-                    //!recyclerView.canScrollHorizontally(1)
-                    if (!recyclerView.isRecyclerScrollable() && hasNext && expandCount != count) {
-                        expandCount = count
-                        expandCallback?.invoke(name)
-                    }
+                            val count = adapter.itemCount
+                            val hasNext = adapter.hasNext
+                            if (!recyclerView.isRecyclerScrollable() && hasNext && parentHolder.expandCount != count) {
+                                parentHolder.expandCount = count
+                                expandCallback?.invoke(parentHolder.currentListName)
+                            }
+                        }
+                    })
                 }
-            })
+            }
 
             //(recyclerView.adapter as HomeChildItemAdapter).notifyDataSetChanged()
             if (isLayout(PHONE or EMULATOR)) {

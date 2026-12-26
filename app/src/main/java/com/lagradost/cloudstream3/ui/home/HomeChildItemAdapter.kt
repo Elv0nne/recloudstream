@@ -162,7 +162,7 @@ open class HomeChildItemAdapter(
         // The vast majority of the lag comes from creating the view
         // This simply shares the views between all HomeChildItemAdapter
         val sharedPool =
-            newSharedPool { setMaxRecycledViews(CONTENT, 20) }
+            newSharedPool { setMaxRecycledViews(CONTENT, if (isLayout(TV)) 48 else 24) }
 
         var minPosterSize: Int = 0
         var maxPosterSize: Int = 0

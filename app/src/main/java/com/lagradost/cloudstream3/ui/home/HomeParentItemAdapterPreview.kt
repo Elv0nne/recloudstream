@@ -340,7 +340,17 @@ class HomeParentItemAdapterPreview(
 
         private val homeNonePadding: View = itemView.findViewById(R.id.home_none_padding)
 
+        private var lastSelectedPreviewUrl: String? = null
+        private var lastSelectedPreviewPos: Int = -1
+        private var lastPreviewResource: Resource<Pair<Boolean, List<LoadResponse>>>? = null
+        private var lastResumeList: List<SearchResponse>? = null
+        private var lastBookmarksPair: Pair<Boolean, List<SearchResponse>>? = null
+
         fun onSelect(item: LoadResponse, position: Int) {
+            val itemKey = item.uniqueUrl
+            if (lastSelectedPreviewUrl == itemKey && lastSelectedPreviewPos == position) return
+            lastSelectedPreviewUrl = itemKey
+            lastSelectedPreviewPos = position
             (binding as? FragmentHomeHeadTvBinding)?.apply {
                 homePreviewDescription.isGone = item.plot.isNullOrBlank()
                 homePreviewDescription.text = item.plot?.html() ?: ""
@@ -513,9 +523,16 @@ class HomeParentItemAdapterPreview(
             previewViewpager.setPageTransformer(HomeScrollTransformer())
 
             previewViewpager.adapter = previewAdapter
+            resumeRecyclerView.setRecycledViewPool(HomeChildItemAdapter.sharedPool)
+            resumeRecyclerView.setHasFixedSize(true)
             resumeRecyclerView.adapter = resumeAdapter
             bookmarkRecyclerView.setRecycledViewPool(HomeChildItemAdapter.sharedPool)
+            bookmarkRecyclerView.setHasFixedSize(true)
             bookmarkRecyclerView.adapter = bookmarkAdapter
+            if (isLayout(TV)) {
+                resumeRecyclerView.itemAnimator = null
+                bookmarkRecyclerView.itemAnimator = null
+            }
 
             resumeRecyclerView.setLinearListLayout(
                 nextLeft = R.id.nav_rail_view,
@@ -655,6 +672,12 @@ class HomeParentItemAdapterPreview(
         }
 
         private fun updatePreview(preview: Resource<Pair<Boolean, List<LoadResponse>>>) {
+            if (preview === lastPreviewResource) return
+            lastPreviewResource = preview
+            if (preview !is Resource.Success) {
+                lastSelectedPreviewUrl = null
+                lastSelectedPreviewPos = -1
+            }
             if (preview is Resource.Success) {
                 homeNonePadding.apply {
                     val params = layoutParams
@@ -722,6 +745,8 @@ class HomeParentItemAdapterPreview(
         }
 
         private fun updateResume(resumeWatching: List<SearchResponse>) {
+            if (resumeWatching === lastResumeList) return
+            lastResumeList = resumeWatching
             resumeHolder.isVisible = resumeWatching.isNotEmpty()
             resumeAdapter.submitList(resumeWatching)
 
@@ -751,6 +776,8 @@ class HomeParentItemAdapterPreview(
         }
 
         private fun updateBookmarks(data: Pair<Boolean, List<SearchResponse>>) {
+            if (data === lastBookmarksPair) return
+            lastBookmarksPair = data
             val (visible, list) = data
             bookmarkHolder.isVisible = visible
             bookmarkAdapter.submitList(list)

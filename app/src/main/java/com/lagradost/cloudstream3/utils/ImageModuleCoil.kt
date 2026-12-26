@@ -36,6 +36,11 @@ import java.nio.ByteBuffer
 
 object ImageLoader {
     private const val TAG = "CoilImgLoader"
+    private val defaultNetworkHeaders: NetworkHeaders by lazy {
+        NetworkHeaders.Builder().also { headerBuilder ->
+            headerBuilder["User-Agent"] = USER_AGENT
+        }.build()
+    }
     internal fun buildImageLoader(context: PlatformContext): ImageLoader {
         val isBrokenHardware = hasPotentialBrokenHardware()
         val isTvLayout = com.lagradost.cloudstream3.ui.settings.Globals.isLayout(
@@ -112,13 +117,18 @@ object ImageLoader {
             this.setImageResource(imageData); return
         }
         // headers can be overridden by extensions.
-        this.load(imageData, SingletonImageLoader.get(context)) {
-            this.httpHeaders(NetworkHeaders.Builder().also { headerBuilder ->
+        val resolvedHeaders = if (headers.isNullOrEmpty()) {
+            defaultNetworkHeaders
+        } else {
+            NetworkHeaders.Builder().also { headerBuilder ->
                 headerBuilder["User-Agent"] = USER_AGENT
-                headers?.forEach { (key, value) ->
+                headers.forEach { (key, value) ->
                     headerBuilder[key] = value
                 }
-            }.build())
+            }.build()
+        }
+        this.load(imageData, SingletonImageLoader.get(context)) {
+            this.httpHeaders(resolvedHeaders)
             builder() // if passed
         }
     }

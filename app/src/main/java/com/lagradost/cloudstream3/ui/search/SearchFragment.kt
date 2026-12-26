@@ -642,6 +642,11 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             searchSuggestionsRecycler.layoutManager = LinearLayoutManager(context)
 
             searchMasterRecycler.setRecycledViewPool(ParentItemAdapter.sharedPool)
+            if (isLayout(TV)) {
+                searchMasterRecycler.itemAnimator = null
+                searchHistoryRecycler.itemAnimator = null
+                searchSuggestionsRecycler.itemAnimator = null
+            }
             searchMasterRecycler.adapter = masterAdapter
             //searchMasterRecycler.setLinearListLayout(isHorizontal = false, nextRight = FOCUS_SELF)
 

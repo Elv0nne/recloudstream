@@ -2,7 +2,6 @@ package com.lagradost.cloudstream3.ui.library
 
 import android.view.LayoutInflater
 import android.view.ViewGroup
-import android.widget.FrameLayout
 import androidx.core.view.isVisible
 import com.lagradost.cloudstream3.databinding.SearchResultGridExpandedBinding
 import com.lagradost.cloudstream3.syncproviders.SyncAPI
@@ -61,12 +60,12 @@ class PageAdapter(
         )
 
         // See searchAdaptor for this, it basically fixes the height
-        val params = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            coverHeight
-        )
-        if (params.height != binding.imageView.layoutParams.height || params.width != binding.imageView.layoutParams.width) {
-            binding.imageView.layoutParams = params
+        val lp = binding.imageView.layoutParams
+        val targetHeight = coverHeight
+        if (lp.height != targetHeight || lp.width != ViewGroup.LayoutParams.MATCH_PARENT) {
+            lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+            lp.height = targetHeight
+            binding.imageView.layoutParams = lp
         }
 
         val showProgress = item.episodesCompleted?.let{ it>0 } ?: false && item.episodesTotal != null

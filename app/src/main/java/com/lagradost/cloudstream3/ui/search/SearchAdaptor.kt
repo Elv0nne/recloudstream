@@ -3,7 +3,6 @@ package com.lagradost.cloudstream3.ui.search
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.FrameLayout
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.databinding.SearchResultGridBinding
 import com.lagradost.cloudstream3.databinding.SearchResultGridExpandedBinding
@@ -12,6 +11,8 @@ import com.lagradost.cloudstream3.ui.BaseDiffCallback
 import com.lagradost.cloudstream3.ui.NoStateAdapter
 import com.lagradost.cloudstream3.ui.ViewHolderState
 import com.lagradost.cloudstream3.ui.newSharedPool
+import com.lagradost.cloudstream3.ui.settings.Globals.TV
+import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.UIHelper.isBottomLayout
 import kotlin.math.roundToInt
 
@@ -43,7 +44,7 @@ class SearchAdapter(
 })) {
     companion object {
         val sharedPool =
-            newSharedPool { setMaxRecycledViews(CONTENT, 10) }
+            newSharedPool { setMaxRecycledViews(CONTENT, if (isLayout(TV)) 40 else 16) }
     }
 
     var hasNext: Boolean = false
@@ -86,12 +87,12 @@ class SearchAdapter(
         }
 
         if (imageView != null) {
-            val params = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                coverHeight
-            )
-            if (imageView.layoutParams.width != params.width || imageView.layoutParams.height != params.height) {
-                imageView.layoutParams = params
+            val lp = imageView.layoutParams
+            val targetHeight = coverHeight
+            if (lp.width != ViewGroup.LayoutParams.MATCH_PARENT || lp.height != targetHeight) {
+                lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+                lp.height = targetHeight
+                imageView.layoutParams = lp
             }
         }
         SearchResultBuilder.bind(clickCallback, item, position, holder.view.root)

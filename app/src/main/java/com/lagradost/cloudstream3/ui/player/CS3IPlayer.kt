@@ -18,6 +18,7 @@ import androidx.annotation.MainThread
 import androidx.annotation.OptIn
 import androidx.appcompat.app.AlertDialog
 import androidx.core.net.toUri
+import androidx.media3.common.C
 import androidx.media3.common.C.TIME_UNSET
 import androidx.media3.common.C.TRACK_TYPE_AUDIO
 import androidx.media3.common.C.TRACK_TYPE_TEXT
@@ -70,8 +71,12 @@ import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.SingleSampleMediaSource
 import androidx.media3.exoplayer.text.TextOutput
 import androidx.media3.exoplayer.text.TextRenderer
+import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.trackselection.TrackSelector
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.extractor.mp4.FragmentedMp4Extractor
 import androidx.media3.extractor.text.DefaultSubtitleParserFactory
 import androidx.media3.ui.SubtitleView
@@ -116,11 +121,14 @@ import com.lagradost.cloudstream4.AppSettings
 import com.lagradost.cloudstream4.SoftwareDecoding
 import kotlinx.coroutines.delay
 import okhttp3.Interceptor
+import okhttp3.OkHttpClient
 import org.chromium.net.CronetEngine
 import java.io.File
 import java.security.SecureRandom
 import java.util.UUID
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSession
@@ -796,6 +804,63 @@ class CS3IPlayer : IPlayer {
             return source
         }
 
+        private val cronetExecutor: ExecutorService by lazy {
+            Executors.newFixedThreadPool(4) { r ->
+                Thread(r, "cs3-cronet").apply { isDaemon = true }
+            }
+        }
+
+        @Volatile
+        private var cachedBaseClientRef: OkHttpClient? = null
+        @Volatile
+        private var cachedStreamingClient: OkHttpClient? = null
+
+        /**
+         * Shares the app's ConnectionPool, Dispatcher, DNS, HTTP/2 & TLS sessions
+         * without writing video segments into OkHttp's 50 MiB disk http_cache
+         * (which thrashes slow TV eMMC storage and evicts API/poster cache).
+         */
+        private fun getStreamingOkHttpClient(): OkHttpClient {
+            val currentBase = app.baseClient
+            val cached = cachedStreamingClient
+            if (cached != null && cachedBaseClientRef === currentBase) {
+                return cached
+            }
+            return synchronized(this) {
+                val rechecked = cachedStreamingClient
+                if (rechecked != null && cachedBaseClientRef === currentBase) {
+                    rechecked
+                } else {
+                    currentBase.newBuilder()
+                        .cache(null)
+                        .connectTimeout(15, TimeUnit.SECONDS)
+                        .readTimeout(25, TimeUnit.SECONDS)
+                        .writeTimeout(15, TimeUnit.SECONDS)
+                        .build()
+                        .also {
+                            cachedBaseClientRef = currentBase
+                            cachedStreamingClient = it
+                        }
+                }
+            }
+        }
+
+        private val streamingLoadErrorPolicy = object : DefaultLoadErrorHandlingPolicy(6) {
+            override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+                val defaultDelay = super.getRetryDelayMsFor(loadErrorInfo)
+                if (defaultDelay == TIME_UNSET) return TIME_UNSET
+                val ex = loadErrorInfo.exception
+                if (ex is HttpDataSource.InvalidResponseCodeException &&
+                    (ex.responseCode == 403 || ex.responseCode == 404 || ex.responseCode == 410)
+                ) {
+                    // Fail fast on permanent HTTP client errors so mirror fallback triggers immediately
+                    return TIME_UNSET
+                }
+                // Fast capped backoff (500ms -> 2500ms) to recover before TV Wi-Fi buffer drains
+                return minOf(loadErrorInfo.errorCount * 500L, 2500L)
+            }
+        }
+
         fun tryCreateEngine(context: Context, diskCacheSize: Long): CronetEngine? {
             // Fast case, no need to recreate it
             cronetEngine?.let {
@@ -804,25 +869,36 @@ class CS3IPlayer : IPlayer {
 
             // https://gist.github.com/ShivamKumarJha/3c8398b47053ae05112d2a8f8b5de531
             return try {
-                val cacheDirectory = File(context.cacheDir, "CronetEngine")
-                cacheDirectory.deleteRecursively()
-                if (!cacheDirectory.exists()) {
-                    cacheDirectory.mkdirs()
-                }
-                CronetEngine.Builder(context)
+                val builder = CronetEngine.Builder(context)
                     .enableBrotli(true)
                     .enableHttp2(true)
                     .enableQuic(true)
-                    .setStoragePath(cacheDirectory.absolutePath)
                     .setLibraryLoader(null)
-                    .enableHttpCache(CronetEngine.Builder.HTTP_CACHE_DISK, diskCacheSize)
-                    .build().also { buildEngine ->
-                        Log.d(
-                            TAG,
-                            "Created CronetEngine with cache at ${cacheDirectory.absolutePath}"
-                        )
-                        cronetEngine = buildEngine
+
+                if (diskCacheSize > 0L) {
+                    val cacheDirectory = File(context.cacheDir, "CronetEngine")
+                    if (!cacheDirectory.exists()) {
+                        cacheDirectory.mkdirs()
                     }
+                    builder
+                        .setStoragePath(cacheDirectory.absolutePath)
+                        .enableHttpCache(CronetEngine.Builder.HTTP_CACHE_DISK, diskCacheSize)
+                } else {
+                    // HTTP_CACHE_DISK with size 0 throws IllegalArgumentException in Cronet,
+                    // which previously broke Cronet/HTTP3/QUIC on TV default ("Auto") settings.
+                    builder.enableHttpCache(
+                        CronetEngine.Builder.HTTP_CACHE_IN_MEMORY,
+                        2L * 1024L * 1024L
+                    )
+                }
+
+                builder.build().also { buildEngine ->
+                    Log.d(
+                        TAG,
+                        "Created CronetEngine (diskCacheSize=$diskCacheSize)"
+                    )
+                    cronetEngine = buildEngine
+                }
             } catch (t: Throwable) {
                 logError(t)
                 // Something went wrong, so we use the backup okhttp
@@ -841,11 +917,11 @@ class CS3IPlayer : IPlayer {
 
             val source = if (interceptor == null) {
                 if (engine == null) {
-                    Log.d(TAG, "Using DefaultHttpDataSource for $link")
-                    OkHttpDataSource.Factory(app.baseClient).setUserAgent(userAgent)
+                    Log.d(TAG, "Using OkHttpDataSource (streaming) for $link")
+                    OkHttpDataSource.Factory(getStreamingOkHttpClient()).setUserAgent(userAgent)
                 } else {
                     Log.d(TAG, "Using CronetDataSource for $link")
-                    CronetDataSource.Factory(engine, Executors.newSingleThreadExecutor())
+                    CronetDataSource.Factory(engine, cronetExecutor)
                         .setUserAgent(userAgent)
                         .setConnectionTimeoutMs(CRONET_TIMEOUT_MS)
                         .setReadTimeoutMs(CRONET_TIMEOUT_MS)
@@ -853,8 +929,8 @@ class CS3IPlayer : IPlayer {
                         .setHandleSetCookieRequests(true)
                 }
             } else {
-                Log.d(TAG, "Using OkHttpDataSource for $link")
-                val client = app.baseClient.newBuilder()
+                Log.d(TAG, "Using OkHttpDataSource (interceptor) for $link")
+                val client = getStreamingOkHttpClient().newBuilder()
                     .addInterceptor(interceptor)
                     .build()
                 OkHttpDataSource.Factory(client).setUserAgent(userAgent)
@@ -917,7 +993,13 @@ class CS3IPlayer : IPlayer {
         }
 
         private fun getTrackSelector(context: Context, maxVideoHeight: Int?, tunnelingEnabled : Boolean): TrackSelector {
-            val trackSelector = DefaultTrackSelector(context)
+            val adaptiveFactory = AdaptiveTrackSelection.Factory(
+                /* minDurationForQualityIncreaseMs = */ 6_000,
+                /* maxDurationForQualityDecreaseMs = */ 15_000,
+                /* minDurationToRetainAfterDiscardMs = */ 25_000,
+                /* bandwidthFraction = */ 0.75f
+            )
+            val trackSelector = DefaultTrackSelector(context, adaptiveFactory)
             trackSelector.parameters = trackSelector.buildUponParameters()
                 // This will not force higher quality videos to fail
                 // but will make the m3u8 pick the correct preferred
@@ -1140,14 +1222,32 @@ class CS3IPlayer : IPlayer {
 
         // Resolved once so it can be safely reused to derive the other buffer
         // durations below without repeating the <= 0 fallback check.
+        // On TV/Emulator (where disk cache defaults to 0), use a deeper 30s-75s RAM
+        // hysteresis window to absorb Wi-Fi/CDN dips without micro-polling every second.
+        val isTvOrEmulator = isLayout(TV or EMULATOR)
         val maxBufferMs = if (videoBufferMs <= 0) {
-            DefaultLoadControl.DEFAULT_MAX_BUFFER_MS
+            if (isTvOrEmulator) 75_000 else DefaultLoadControl.DEFAULT_MAX_BUFFER_MS
         } else {
             videoBufferMs.toInt()
         }
+        val minBufferMs = minOf(
+            if (isTvOrEmulator) 30_000 else 25_000,
+            maxBufferMs
+        )
 
         val exoPlayerBuilder =
             ExoPlayer.Builder(context)
+                .setBandwidthMeter(
+                    DefaultBandwidthMeter.getSingletonInstance(context.applicationContext)
+                )
+                .setWakeMode(C.WAKE_MODE_NETWORK)
+                .apply {
+                    if (isLayout(TV) && SDK_INT_FOR_CODEC >= 30) {
+                        setVideoChangeFrameRateStrategy(
+                            C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
+                        )
+                    }
+                }
                 .setMediaSourceFactory(
                     DefaultMediaSourceFactory(context).setLiveTargetOffsetMs(
                         PREFERRED_LIVE_OFFSET
@@ -1240,10 +1340,18 @@ class CS3IPlayer : IPlayer {
                         }
 
                     val style = CustomDecoder.style
+                    // Reuse across cue callbacks to avoid GC spikes during dense/animated subtitles
+                    val cueTextSet = HashSet<CharSequence>()
+                    val cueBuffer = StringBuilder()
                     // Custom TextOutput to apply cue styling and rules to all subtitles
                     val customTextOutput = TextOutput { cue ->
+                        val rawCues = cue.cues
+                        if (rawCues.isEmpty()) {
+                            subtitleHelper.subtitleView?.setCues(emptyList())
+                            return@TextOutput
+                        }
                         // Do not remove filterNotNull as Java typesystem is fucked
-                        val (bitmapCues, textCues) = cue.cues.toList()
+                        val (bitmapCues, textCues) = rawCues.toList()
                             .partition { it.bitmap != null }
 
                         val styledBitmapCues = bitmapCues.map { bitmapCue ->
@@ -1254,18 +1362,14 @@ class CS3IPlayer : IPlayer {
                                 .build()
                         }
 
-                        // Reuse memory, to avoid many allocations
-                        val set = HashSet<CharSequence>()
-                        val buffer = StringBuilder()
-
                         // Move cues into one single one
                         // This is to prevent text overlap in vtt (and potentially other) subtitle files
                         val styledTextCues = textCues.groupBy {
                             // Groups cues which share the same positon
                             it.lineAnchor to it.position.times(1000.0f).toInt()
                         }.mapNotNull { (_, entries) ->
-                            set.clear()
-                            buffer.clear()
+                            cueTextSet.clear()
+                            cueBuffer.clear()
                             var count = 0
                             for (x in entries) {
                                 // Only allow non null text, otherwise we might have "a\n\nb"
@@ -1274,16 +1378,16 @@ class CS3IPlayer : IPlayer {
                                 // Prevent duplicate entries, this often happens when the subtitle file
                                 // uses multiple text lines as outlines. Most commonly found in fansubs
                                 // with fancy subtitle styling.
-                                if (!set.add(text)) {
+                                if (!cueTextSet.add(text)) {
                                     continue
                                 }
-                                if (++count > 1) buffer.append('\n')
+                                if (++count > 1) cueBuffer.append('\n')
 
                                 // Trim to avoid weird formatting if the last line ends with a newline
-                                buffer.append(text.trim())
+                                cueBuffer.append(text.trim())
                             }
 
-                            val combinedCueText = buffer.toString()
+                            val combinedCueText = cueBuffer.toString()
 
                             // Use the style of the first entry as the base
                             entries
@@ -1360,28 +1464,12 @@ class CS3IPlayer : IPlayer {
                         .setBufferDurationsMs(
                             // `minBufferMs` must never exceed `maxBufferMs` or ExoPlayer's
                             // DefaultLoadControl throws IllegalArgumentException on build().
-                            // Previously this was hardcoded to DEFAULT_MIN_BUFFER_MS (50s)
-                            // regardless of the user-selected max buffer, which both risked
-                            // that crash for any smaller custom buffer target and, even when
-                            // it didn't crash, left ExoPlayer unable to actually respect a
-                            // low buffer target since min was still pinned at 50s.
-                            minOf(
-                            DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
-                                maxBufferMs
-                            ),
+                            minBufferMs,
                             maxBufferMs,
                             // bufferForPlaybackMs must also not exceed minBufferMs, otherwise
                             // playback could never start under a very small custom buffer.
-                            // Bắt đầu phát khi đủ 1.5s (mặc định 2.5s) -> vào video nhanh hơn.
-                            minOf(
-                                FAST_BUFFER_FOR_PLAYBACK_MS,
-                                minOf(DefaultLoadControl.DEFAULT_MIN_BUFFER_MS, maxBufferMs)
-                            ),
-                            // Sau khi buffer cạn chờ 3.5s (mặc định 5s) rồi chạy tiếp.
-                            minOf(
-                                FAST_BUFFER_AFTER_REBUFFER_MS,
-                                minOf(DefaultLoadControl.DEFAULT_MIN_BUFFER_MS, maxBufferMs)
-                            )
+                            minOf(FAST_BUFFER_FOR_PLAYBACK_MS, minBufferMs),
+                            minOf(FAST_BUFFER_AFTER_REBUFFER_MS, minBufferMs)
                         ).build()
                 )
 
@@ -1420,6 +1508,7 @@ class CS3IPlayer : IPlayer {
 
         val defaultMediaSourceFactory = if (dataSourceFactory != null) {
             DefaultMediaSourceFactory(dataSourceFactory, extractorFactor)
+                .setLoadErrorHandlingPolicy(streamingLoadErrorPolicy)
         } else {
             DefaultMediaSourceFactory(context, extractorFactor)
         }
