@@ -4,6 +4,7 @@ package com.lagradost.cloudstream3.ui.player
 
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.content.Context
 import android.content.DialogInterface
 import android.graphics.Bitmap
@@ -992,6 +993,17 @@ class CS3IPlayer : IPlayer {
             return getMediaItemBuilder(mimeType).setUri(url).build()
         }
 
+        private fun getTotalRamMb(context: Context): Long {
+            return try {
+                val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                val memInfo = ActivityManager.MemoryInfo()
+                am?.getMemoryInfo(memInfo)
+                memInfo.totalMem / (1024L * 1024L)
+            } catch (_: Throwable) {
+                0L
+            }
+        }
+
         private fun getTrackSelector(context: Context, maxVideoHeight: Int?, tunnelingEnabled : Boolean): TrackSelector {
             val adaptiveFactory = AdaptiveTrackSelection.Factory(
                 /* minDurationForQualityIncreaseMs = */ 6_000,
@@ -1006,6 +1018,11 @@ class CS3IPlayer : IPlayer {
                 .setMaxVideoSize(Int.MAX_VALUE, maxVideoHeight ?: Int.MAX_VALUE)
                 .setPreferredAudioLanguage(null)
                 .setTunnelingEnabled(tunnelingEnabled)
+                // Allow seamless adaptation across HEVC/AV1/H.264 & E-AC3/Atmos/AAC streams on 4K TVs
+                .setAllowVideoMixedMimeTypeAdaptiveness(true)
+                .setAllowVideoNonSeamlessAdaptiveness(true)
+                .setAllowAudioMixedMimeTypeAdaptiveness(true)
+                .setAllowAudioMixedSampleRateAdaptiveness(true)
                 .build()
             return trackSelector
         }
@@ -1222,18 +1239,43 @@ class CS3IPlayer : IPlayer {
 
         // Resolved once so it can be safely reused to derive the other buffer
         // durations below without repeating the <= 0 fallback check.
-        // On TV/Emulator (where disk cache defaults to 0), use a deeper 30s-75s RAM
-        // hysteresis window to absorb Wi-Fi/CDN dips without micro-polling every second.
+        // RAM-aware TV buffer sizing: on 3 GB Google TVs (e.g. TCL 65C7K / MT9653),
+        // an uncapped 75s time-prioritized buffer on 35 Mbps 4K Dolby Vision can consume
+        // 300-400 MB and trigger Android 12 LMK/GC stutters. Capping targetBufferBytes to
+        // 64 MB (<=3.5 GB RAM) or 128 MB (>3.5 GB RAM) with prioritizeTimeOverSizeThresholds=false
+        // keeps 1080p at the full 60-75s cushion while preventing 4K HDR OOM stalls.
         val isTvOrEmulator = isLayout(TV or EMULATOR)
+        val totalRamMb = if (isTvOrEmulator && cacheSize <= 0) getTotalRamMb(context) else 0L
+        val isTightRamTv = isTvOrEmulator && totalRamMb in 1L..3600L
+
         val maxBufferMs = if (videoBufferMs <= 0) {
-            if (isTvOrEmulator) 75_000 else DefaultLoadControl.DEFAULT_MAX_BUFFER_MS
+            when {
+                isTightRamTv -> 60_000
+                isTvOrEmulator -> 75_000
+                else -> DefaultLoadControl.DEFAULT_MAX_BUFFER_MS
+            }
         } else {
             videoBufferMs.toInt()
         }
         val minBufferMs = minOf(
-            if (isTvOrEmulator) 30_000 else 25_000,
+            when {
+                isTightRamTv -> 25_000
+                isTvOrEmulator -> 30_000
+                else -> 25_000
+            },
             maxBufferMs
         )
+        val backBufferMs = if (isTightRamTv) 15_000 else 30_000
+        val targetBufferBytes = if (cacheSize <= 0) {
+            when {
+                isTightRamTv -> 64 * 1024 * 1024
+                isTvOrEmulator -> 128 * 1024 * 1024
+                else -> DefaultLoadControl.DEFAULT_TARGET_BUFFER_BYTES
+            }
+        } else {
+            if (cacheSize > Int.MAX_VALUE) Int.MAX_VALUE else cacheSize.toInt()
+        }
+        val prioritizeTime = cacheSize <= 0 && !isTvOrEmulator
 
         val exoPlayerBuilder =
             ExoPlayer.Builder(context)
@@ -1304,6 +1346,7 @@ class CS3IPlayer : IPlayer {
                                 setEnableDecoderFallback(true)
                                 if (SDK_INT_FOR_CODEC >= 29) {
                                     forceEnableMediaCodecAsynchronousQueueing()
+                                    experimentalSetSynchronizeCodecInteractionsWithQueueingEnabled(true)
                                 }
                             }
                         } else {
@@ -1314,6 +1357,7 @@ class CS3IPlayer : IPlayer {
                                     setEnableDecoderFallback(true)
                                     if (SDK_INT_FOR_CODEC >= 29) {
                                         forceEnableMediaCodecAsynchronousQueueing()
+                                        experimentalSetSynchronizeCodecInteractionsWithQueueingEnabled(true)
                                     }
                                 }
                             } else {
@@ -1334,6 +1378,7 @@ class CS3IPlayer : IPlayer {
                                     setEnableDecoderFallback(true)
                                     if (SDK_INT_FOR_CODEC >= 29) {
                                         forceEnableMediaCodecAsynchronousQueueing()
+                                        experimentalSetSynchronizeCodecInteractionsWithQueueingEnabled(true)
                                     }
                                 }
                             }
@@ -1449,18 +1494,12 @@ class CS3IPlayer : IPlayer {
                 .setSeekParameters(SeekParameters(toleranceBeforeUs, toleranceAfterUs))
                 .setLoadControl(
                     DefaultLoadControl.Builder()
-                        .setTargetBufferBytes(
-                            if (cacheSize <= 0) {
-                                DefaultLoadControl.DEFAULT_TARGET_BUFFER_BYTES
-                            } else {
-                                if (cacheSize > Int.MAX_VALUE) Int.MAX_VALUE else cacheSize.toInt()
-                            }
-                        )
+                        .setTargetBufferBytes(targetBufferBytes)
                         .setBackBuffer(
-                            30000,
+                            backBufferMs,
                             true
                         )
-                        .setPrioritizeTimeOverSizeThresholds(cacheSize <= 0)
+                        .setPrioritizeTimeOverSizeThresholds(prioritizeTime)
                         .setBufferDurationsMs(
                             // `minBufferMs` must never exceed `maxBufferMs` or ExoPlayer's
                             // DefaultLoadControl throws IllegalArgumentException on build().

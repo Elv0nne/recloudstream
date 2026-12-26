@@ -79,7 +79,10 @@ class HomeScrollAdapter(
                 binding.homeScrollPreview.setOnClickListener { view ->
                     callback.invoke(view ?: return@setOnClickListener, position, item)
                 }
-                binding.homeScrollPreview.loadImage(posterUrl, item.posterHeaders)
+                binding.homeScrollPreview.loadImage(posterUrl, item.posterHeaders) {
+                    // Match Google TV 1080p UI plane instead of decoding 4K fanart (~36 MB/image) on 3 GB RAM TVs
+                    size(1920, 1080)
+                }
             }
         }
     }

@@ -175,6 +175,11 @@ object SearchResultBuilder {
         cardView.isVisible = true
         if (!card.posterUrl.isNullOrEmpty()) {
             cardView.loadImage(card.posterUrl, card.posterHeaders) {
+                if (isLayout(TV)) {
+                    // Cap poster decode on TV (e.g. 3 GB RAM Mali-G52) so 2000x3000 TMDB posters
+                    // don't consume 24 MB each; 480x720 stays sharp on 65" 4K TV cards.
+                    size(480, 720)
+                }
                 error { getImageFromDrawable(itemView.context, R.drawable.default_cover) }
             }
         } else cardView.loadImage(R.drawable.default_cover)

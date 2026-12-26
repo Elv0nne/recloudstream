@@ -26,6 +26,7 @@ import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.request.bitmapConfig
 import coil3.request.crossfade
+import coil3.size.Precision
 import coil3.util.DebugLogger
 import com.lagradost.cloudstream3.BuildConfig
 import com.lagradost.cloudstream3.USER_AGENT
@@ -49,6 +50,12 @@ object ImageLoader {
         return ImageLoader.Builder(context)
             // TV: bỏ hiệu ứng mờ dần để cuộn danh sách poster mượt hơn trên GPU yếu
             .crossfade(if (isTvLayout) 0 else 200)
+            .apply {
+                if (isTvLayout) {
+                    // Tránh decode lại ảnh theo đúng từng pixel khi kích thước card thay đổi nhẹ trên Mali-G52
+                    precision(Precision.INEXACT)
+                }
+            }
             .allowHardware(SDK_INT >= 28 && !isBrokenHardware)
             .diskCachePolicy(CachePolicy.ENABLED)
             .networkCachePolicy(CachePolicy.ENABLED)

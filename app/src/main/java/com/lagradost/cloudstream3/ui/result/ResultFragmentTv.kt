@@ -882,7 +882,9 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                         resultMetaContentRating.setText(d.contentRatingText)
                         resultNextAiring.setText(d.nextAiringEpisode)
                         resultNextAiringTime.setText(d.nextAiringDate)
-                        resultPoster.loadImage(d.posterImage, headers = d.posterHeaders)
+                        resultPoster.loadImage(d.posterImage, headers = d.posterHeaders) {
+                            size(480, 720)
+                        }
 
                         var isExpanded = false
                         resultDescription.apply {
@@ -916,6 +918,7 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                         ).random()
 
                         backgroundPoster.loadImage(d.posterBackgroundImage, headers = d.posterHeaders) {
+                            size(1920, 1080)
                             error { getImageFromDrawable(context ?: return@error null, error) }
                         }
 
