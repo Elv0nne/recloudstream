@@ -39,12 +39,31 @@ jobs:
     # under Settings -> Secrets and variables -> Actions.
     - name: Restore keystore
       id: fetch_keystore
+      env:
+        KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
       run: |
         TMP_KEYSTORE_FILE_PATH="${RUNNER_TEMP}"/keystore
         mkdir -p "${TMP_KEYSTORE_FILE_PATH}"
-        echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > "${TMP_KEYSTORE_FILE_PATH}/release.keystore"
-        echo "::add-mask::${{ secrets.KEYSTORE_PASSWORD }}"
-        echo "key_pwd=${{ secrets.KEYSTORE_PASSWORD }}" >> $GITHUB_OUTPUT
+        if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ]; then
+          echo "$KEYSTORE_BASE64" | base64 -d > "${TMP_KEYSTORE_FILE_PATH}/release.keystore"
+          echo "::add-mask::$KEYSTORE_PASSWORD"
+          echo "key_pwd=$KEYSTORE_PASSWORD" >> $GITHUB_OUTPUT
+          echo "key_alias=$KEY_ALIAS" >> $GITHUB_OUTPUT
+        else
+          echo "Keystore secrets not set; generating a temporary signing keystore."
+          KEY_PWD="androidrelease"
+          KEY_ALIAS_TMP="androidreleasekey"
+          keytool -genkeypair -v \
+            -keystore "${TMP_KEYSTORE_FILE_PATH}/release.keystore" \
+            -alias "$KEY_ALIAS_TMP" \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass "$KEY_PWD" -keypass "$KEY_PWD" \
+            -dname "CN=CloudStream, OU=Dev, O=Personal, L=Unknown, ST=Unknown, C=US"
+          echo "key_pwd=$KEY_PWD" >> $GITHUB_OUTPUT
+          echo "key_alias=$KEY_ALIAS_TMP" >> $GITHUB_OUTPUT
+        fi
 
     - name: Setup Gradle
       uses: gradle/actions/setup-gradle@v5
@@ -54,7 +73,7 @@ jobs:
     - name: Run Gradle
       run: ./gradlew assemblePrereleaseRelease
       env:
-        SIGNING_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        SIGNING_KEY_ALIAS: ${{ steps.fetch_keystore.outputs.key_alias }}
         SIGNING_KEY_PASSWORD: ${{ steps.fetch_keystore.outputs.key_pwd }}
         SIGNING_STORE_PASSWORD: ${{ steps.fetch_keystore.outputs.key_pwd }}
         SIMKL_CLIENT_ID: ${{ secrets.SIMKL_CLIENT_ID }}
