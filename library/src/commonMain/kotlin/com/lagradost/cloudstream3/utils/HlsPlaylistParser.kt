@@ -1181,10 +1181,12 @@ object HlsPlaylistParser {
             parseOptionalStringAttr(line, REGEX_KEYFORMATVERSIONS, "1", variableDefinitions)
         if (KEYFORMAT_WIDEVINE_PSSH_BINARY == keyFormat) {
             val urlString = parseStringAttr(line, REGEX_URI, variableDefinitions)
+            val commaIndex = urlString.indexOf(',')
+            if (commaIndex == -1) return null
             return SchemeData(
                 uuid = C.WIDEVINE_UUID,
                 mimeType = MimeTypes.VIDEO_MP4,
-                data = base64DecodeArray(urlString.substring(urlString.indexOf(',')))
+                data = base64DecodeArray(urlString.substring(commaIndex + 1))
             )
         } else if (KEYFORMAT_WIDEVINE_PSSH_JSON == keyFormat) {
             return SchemeData(
@@ -1194,8 +1196,10 @@ object HlsPlaylistParser {
             )
         } else if (KEYFORMAT_PLAYREADY == keyFormat && "1" == keyFormatVersions) {
             val urlString = parseStringAttr(line, REGEX_URI, variableDefinitions)
+            val commaIndex = urlString.indexOf(',')
+            if (commaIndex == -1) return null
             val data: ByteArray =
-                base64DecodeArray(urlString.substring(urlString.indexOf(',')))
+                base64DecodeArray(urlString.substring(commaIndex + 1))
             val psshData: ByteArray =
                 PsshAtomUtil.buildPsshAtom(
                     systemId = C.PLAYREADY_UUID,

@@ -91,10 +91,14 @@ fun PreferenceScreen(
 private fun List<Preference>.findHighlightedIndex(highlightKey: String): Int {
     return flatMap {
         if (it is Preference.PreferenceGroup) {
-            buildList<String?> {
-                add(null) // Header
-                addAll(it.preferenceItems.map { groupItem -> groupItem.title })
-                add(null) // Spacer
+            if (!it.enabled) {
+                emptyList()
+            } else {
+                buildList<String?> {
+                    add(null) // Header
+                    addAll(it.preferenceItems.map { groupItem -> groupItem.title })
+                    add(null) // Spacer
+                }
             }
         } else {
             listOf(it.title)

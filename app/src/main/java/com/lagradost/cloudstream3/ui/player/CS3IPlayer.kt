@@ -589,10 +589,10 @@ class CS3IPlayer : IPlayer {
         currentSubtitleOffset = offset
         CustomDecoder.subtitleOffset = offset
         if (currentTextRenderer?.state == STATE_ENABLED || currentTextRenderer?.state == STATE_STARTED) {
-            exoPlayer?.currentPosition?.also { pos ->
-                // This seems to properly refresh all subtitles
-                // It needs to be done as all subtitle cues with timings are pre-processed
-                currentTextRenderer?.resetPosition(pos, false)
+            exoPlayer?.let { player ->
+                // Re-seek on ExoPlayer's main API so the playback thread flushes and re-decodes
+                // subtitle cues safely (avoiding cross-thread BaseRenderer.resetPosition with ms vs us)
+                player.seekTo(player.currentPosition)
             }
         }
     }

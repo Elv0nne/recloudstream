@@ -9,6 +9,9 @@ import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.NONE_ID
 import com.lagradost.cloudstream3.utils.txt
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.ConcurrentHashMap
 
 /** General-purpose repo */
 class PlainAuthRepo(api: AuthAPI) : AuthRepo(api)
@@ -29,18 +32,23 @@ abstract class AuthRepo(open val api: AuthAPI) {
 
     companion object {
         private val oauthPayload: MutableMap<String, String?> = mutableMapOf()
+        private val refreshMutexes = ConcurrentHashMap<String, Mutex>()
     }
 
     @Throws
     protected suspend fun freshAuth(): AuthData? {
         val data = authData() ?: return null
-        if (data.token.isAccessTokenExpired()) {
-            val newToken = api.refreshToken(data.token) ?: return null
-            val newAuth = AuthData(user = data.user, token = newToken)
+        if (!data.token.isAccessTokenExpired()) return data
+
+        val mutex = refreshMutexes.computeIfAbsent(idPrefix) { Mutex() }
+        return mutex.withLock {
+            val current = authData() ?: return@withLock null
+            if (!current.token.isAccessTokenExpired()) return@withLock current
+            val newToken = api.refreshToken(current.token) ?: return@withLock null
+            val newAuth = AuthData(user = current.user, token = newToken)
             refreshUser(newAuth)
-            return newAuth
+            newAuth
         }
-        return data
     }
 
     @Throws
@@ -101,7 +109,7 @@ abstract class AuthRepo(open val api: AuthAPI) {
         AccountManager.updateAccounts(idPrefix, newAccounts)
     }
 
-    fun authData(): AuthData? = synchronized(AccountManager.cachedAccountIds) {
+    fun authData(): AuthData? = synchronized(AccountManager.cacheLock) {
         AccountManager.cachedAccountIds[idPrefix]?.let { id ->
             AccountManager.cachedAccounts[idPrefix]?.firstOrNull { data -> data.user.id == id }
         }
@@ -112,11 +120,11 @@ abstract class AuthRepo(open val api: AuthAPI) {
     fun authUser(): AuthUser? = authData()?.user
 
     val accounts
-        get() = synchronized(AccountManager.cachedAccounts) {
+        get() = synchronized(AccountManager.cacheLock) {
             AccountManager.cachedAccounts[idPrefix] ?: emptyArray()
         }
     var accountId
-        get() = synchronized(AccountManager.cachedAccountIds) {
+        get() = synchronized(AccountManager.cacheLock) {
             AccountManager.cachedAccountIds[idPrefix] ?: NONE_ID
         }
         set(value) {

@@ -28,7 +28,6 @@ class ApkInstaller(private val service: PackageInstallerService) {
          * Used for postponed installations
          **/
         var delayedInstaller: DelayedInstaller? = null
-        private var isReceiverRegistered = false
         private const val TAG = "ApkInstaller"
 
         internal fun computeDownloadProgress(bytesRead: Long, totalSize: Long): Float? {
@@ -55,6 +54,7 @@ class ApkInstaller(private val service: PackageInstallerService) {
         }
     }
 
+    private var isReceiverRegistered = false
     private val packageInstaller = service.packageManager.packageInstaller
 
     enum class InstallProgressStatus {
@@ -123,17 +123,12 @@ class ApkInstaller(private val service: PackageInstallerService) {
                     openedSession.fsync(outputStream)
                 }
 
-            // We must create an explicit intent or it will fail on Android 15+
-            val installIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) { 
-                Intent(service, PackageInstallerService::class.java)
-                    .setAction(INSTALL_ACTION) 
-            } else Intent(INSTALL_ACTION) 
+            // Package-scoped broadcast intent so Android 14+ delivers to our dynamic receiver,
+            // and FLAG_MUTABLE on API 31+ so PackageInstaller.Session.commit() can fill in EXTRA_STATUS/EXTRA_INTENT.
+            val installIntent = Intent(INSTALL_ACTION).setPackage(service.packageName)
 
-            val installFlags = when {
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> PendingIntent.FLAG_MUTABLE
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> PendingIntent.FLAG_IMMUTABLE
-                else -> 0
-            }
+            val installFlags = PendingIntent.FLAG_UPDATE_CURRENT or
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
 
             val intentSender = PendingIntent.getBroadcast(
                 service, activeSession, installIntent, installFlags
@@ -180,7 +175,7 @@ class ApkInstaller(private val service: PackageInstallerService) {
                 addAction(INSTALL_ACTION)
             }
             Log.d(TAG, "Registering install action event receiver")
-            context?.registerBroadcastReceiver(installActionReceiver, intentFilter)
+            service.applicationContext.registerBroadcastReceiver(installActionReceiver, intentFilter)
             isReceiverRegistered = true
         }
     }
@@ -189,7 +184,7 @@ class ApkInstaller(private val service: PackageInstallerService) {
         if (isReceiverRegistered) {
             Log.d(TAG, "Unregistering install action event receiver")
             try {
-                context?.unregisterReceiver(installActionReceiver)
+                service.applicationContext.unregisterReceiver(installActionReceiver)
             } catch (e: Exception) {
                 logError(e)
             }

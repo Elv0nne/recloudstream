@@ -131,28 +131,27 @@ object RepositoryManager {
 
     suspend fun parseRepoUrl(url: String): String? {
         val fixedUrl = url.trim()
-        return if (fixedUrl.contains("^https?://".toRegex())) {
-            fixedUrl
-        } else if (fixedUrl.contains("^(cloudstreamrepo://)|(https://cs\\.repo/\\??)".toRegex())) {
-            fixedUrl.replace("^(cloudstreamrepo://)|(https://cs\\.repo/\\??)".toRegex(), "").let {
-                return@let if (!it.contains("^https?://".toRegex()))
-                    "https://${it}"
-                else fixedUrl
+        val csRepoPrefix = "^(cloudstreamrepo://|https://cs\\.repo/\\??)".toRegex()
+        return if (fixedUrl.contains(csRepoPrefix)) {
+            fixedUrl.replace(csRepoPrefix, "").let { stripped ->
+                if (!stripped.contains("^https?://".toRegex())) "https://$stripped" else stripped
             }
+        } else if (fixedUrl.contains("^https?://".toRegex())) {
+            fixedUrl
         } else if (fixedUrl.matches("^[a-zA-Z0-9!_-]+$".toRegex())) {
             safeAsync {
                 if (fixedUrl.startsWith("!")) {
                     val response = app.get("https://py.md/${fixedUrl.removePrefix("!")}", allowRedirects = false)
-                    val url = response.headers["Location"] ?: return@safeAsync null
-                    if (url.startsWith("https://py.md/404")) return@safeAsync null
-                    if (url.removeSuffix("/") == "https://py.md") return@safeAsync null
-                    return@safeAsync url
+                    val resolved = response.okhttpResponse.use { response.headers["Location"] } ?: return@safeAsync null
+                    if (resolved.startsWith("https://py.md/404")) return@safeAsync null
+                    if (resolved.removeSuffix("/") == "https://py.md") return@safeAsync null
+                    return@safeAsync resolved
                 } else {
                     val response = app.get("https://cutt.ly/${fixedUrl}", allowRedirects = false)
-                    val url = response.headers["Location"] ?: return@safeAsync null
-                    if (url.startsWith("https://cutt.ly/404")) return@safeAsync null
-                    if (url.removeSuffix("/") == "https://cutt.ly") return@safeAsync null
-                    return@safeAsync url
+                    val resolved = response.okhttpResponse.use { response.headers["Location"] } ?: return@safeAsync null
+                    if (resolved.startsWith("https://cutt.ly/404")) return@safeAsync null
+                    if (resolved.removeSuffix("/") == "https://cutt.ly") return@safeAsync null
+                    return@safeAsync resolved
                 }
             }
         } else null
@@ -171,6 +170,8 @@ object RepositoryManager {
         return try {
             app.get(convertRawGitUrl(pluginUrls), cacheTime = 15, cacheUnit = TimeUnit.MINUTES)
                 .parsed<Array<SitePlugin>>().toList()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (t: Throwable) {
             logError(t)
             emptyList()
@@ -202,40 +203,47 @@ object RepositoryManager {
 
             // Prevent corrupting the plugin file if the operation fails
             val tempFile = File.createTempFile(file.name, ".tmp", context.cacheDir)
-
-            val body = app.get(convertRawGitUrl(pluginUrl)).okhttpResponse.body
-
-            body.byteStream().use { body ->
-                tempFile.outputStream().use { fileSteam ->
-                    body.copyTo(fileSteam)
-                }
-            }
-
-            if (expectedFileHash != null) {
-                val downloadHash = sha256(tempFile)
-                if (expectedFileHash != downloadHash) {
-                    tempFile.delete()
-                    throw IllegalStateException("Extension hash mismatch when validating '${file.name}'! Expected: '$expectedFileHash', got: '$downloadHash'.")
-                }
-            }
-
-            // We prefer the operation to be atomic
             try {
-                Files.move(
-                    tempFile.toPath(),
-                    file.toPath(),
-                    StandardCopyOption.REPLACE_EXISTING,
-                    StandardCopyOption.ATOMIC_MOVE
-                )
-            } catch (_: AtomicMoveNotSupportedException) {
-                Files.move(
-                    tempFile.toPath(),
-                    file.toPath(),
-                    StandardCopyOption.REPLACE_EXISTING
-                )
-            }
+                val response = app.get(convertRawGitUrl(pluginUrl))
+                response.okhttpResponse.use { okResp ->
+                    if (!okResp.isSuccessful) {
+                        throw java.io.IOException("Failed to download plugin '${file.name}': HTTP ${okResp.code}")
+                    }
+                    okResp.body.byteStream().use { bodyStream ->
+                        tempFile.outputStream().use { fileStream ->
+                            bodyStream.copyTo(fileStream)
+                        }
+                    }
+                }
 
-            file
+                if (expectedFileHash != null) {
+                    val downloadHash = sha256(tempFile)
+                    if (expectedFileHash != downloadHash) {
+                        throw IllegalStateException("Extension hash mismatch when validating '${file.name}'! Expected: '$expectedFileHash', got: '$downloadHash'.")
+                    }
+                }
+
+                // We prefer the operation to be atomic
+                try {
+                    Files.move(
+                        tempFile.toPath(),
+                        file.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING,
+                        StandardCopyOption.ATOMIC_MOVE
+                    )
+                } catch (_: AtomicMoveNotSupportedException) {
+                    Files.move(
+                        tempFile.toPath(),
+                        file.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING
+                    )
+                }
+
+                file
+            } catch (t: Throwable) {
+                tempFile.delete()
+                throw t
+            }
         }
     }
 

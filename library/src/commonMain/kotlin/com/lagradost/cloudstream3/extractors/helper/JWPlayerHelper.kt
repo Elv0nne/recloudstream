@@ -13,10 +13,11 @@ import com.lagradost.cloudstream3.utils.INFER_TYPE
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlin.collections.orEmpty
+import kotlin.coroutines.cancellation.CancellationException
 
 object JwPlayerHelper {
-    private val sourceRegex = Regex(""""?sources"?:\s*(\[.*?\])""")
-    private val tracksRegex = Regex(""""?tracks"?:\s*(\[.*?\])""")
+    private val sourceRegex = Regex(""""?sources"?:\s*(\[.*?\])""", RegexOption.DOT_MATCHES_ALL)
+    private val tracksRegex = Regex(""""?tracks"?:\s*(\[.*?\])""", RegexOption.DOT_MATCHES_ALL)
     private val m3u8Regex = Regex("""[:=]\s*\"([^\"\s]+(\.m3u8|master\.txt)[^\"\s]*)""")
 
     /**
@@ -62,6 +63,8 @@ object JwPlayerHelper {
                         referer = mainUrl,
                         headers = headers,
                     )
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     Log.d("JW_PLAYER_HELPER", "Error generating M3U8 links: ${e.message}")
                     emptyList()
@@ -131,7 +134,7 @@ object JwPlayerHelper {
 
         extractedLinks.forEach { callback.invoke(it) }
         subtitleFiles.forEach { subtitleCallback.invoke(it) }
-        return sourceMatches.isNotEmpty() || subtitleFiles.isNotEmpty()
+        return extractedLinks.isNotEmpty() || subtitleFiles.isNotEmpty()
     }
 
     fun canParseJwScript(script: String): Boolean {
@@ -148,7 +151,7 @@ object JwPlayerHelper {
 
     private fun String.addMarks(vararg strings: String): String {
         return strings.fold(this) { accumulator, str ->
-            accumulator.replace(Regex("\"?$str\"?"), "\"$str\"")
+            accumulator.replace(Regex("""(?<=[{,\s])"?$str"?(?=\s*:)"""), "\"$str\"")
         }
     }
 

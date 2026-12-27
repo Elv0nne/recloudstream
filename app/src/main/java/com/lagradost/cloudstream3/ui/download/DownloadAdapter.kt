@@ -131,15 +131,15 @@ class DownloadAdapter(
                 handleChildDownload(card, formattedSize)
             } else handleParentDownload(card, formattedSize)
 
+            deleteCheckbox.setOnCheckedChangeListener(null)
+            deleteCheckbox.apply {
+                isVisible = isMultiDeleteState
+                isChecked = card.isSelected
+            }
             if (isMultiDeleteState) {
                 deleteCheckbox.setOnCheckedChangeListener { _, isChecked ->
                     onItemSelectionChanged.invoke(data.id, isChecked)
                 }
-            } else deleteCheckbox.setOnCheckedChangeListener(null)
-
-            deleteCheckbox.apply {
-                isVisible = isMultiDeleteState
-                isChecked = card.isSelected
             }
         }
     }
@@ -354,15 +354,15 @@ class DownloadAdapter(
                 }
             }
 
+            deleteCheckbox.setOnCheckedChangeListener(null)
+            deleteCheckbox.apply {
+                isVisible = isMultiDeleteState
+                isChecked = card.isSelected
+            }
             if (isMultiDeleteState) {
                 deleteCheckbox.setOnCheckedChangeListener { _, isChecked ->
                     onItemSelectionChanged.invoke(data.id, isChecked)
                 }
-            } else deleteCheckbox.setOnCheckedChangeListener(null)
-
-            deleteCheckbox.apply {
-                isVisible = isMultiDeleteState
-                isChecked = card.isSelected
             }
         }
     }

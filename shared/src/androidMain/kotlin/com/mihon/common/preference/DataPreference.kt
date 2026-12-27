@@ -53,6 +53,7 @@ sealed class DataPreference<T>(
         preferences.edit {
             remove(key)
         }
+        keyFlow.tryEmit(key)
     }
 
     override fun defaultValue(): T {

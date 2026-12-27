@@ -270,22 +270,37 @@ class TestViewModel2 : ViewModel(), StateContainer<TestState> by DefaultStateCon
                 }
             }
 
-            val result = runSingleProviderTest(internalApi, logger)
-
-            updateState {
-                copy(
-                    activeQueries = activeQueries - 1,
-                    items = items.updating(uuid) {
-                        copy(
-                            isLoading = false,
-                            result = result,
-                            /** Only set the log level when done to prevent items from sorting directly */
-                            highestLogLevel = log.fold(
-                                highestLogLevel
-                            ) { acc, item -> acc.highestLogLevel(item.level) }
-                        )
-                    })
+            var completed = false
+            var result: TestResultProvider? = null
+            try {
+                result = runSingleProviderTest(internalApi, logger)
+                completed = true
+            } finally {
+                updateState {
+                    copy(
+                        activeQueries = (activeQueries - 1).coerceAtLeast(0),
+                        items = items.updating(uuid) {
+                            if (completed) {
+                                copy(
+                                    isLoading = false,
+                                    result = result,
+                                    /** Only set the log level when done to prevent items from sorting directly */
+                                    highestLogLevel = log.fold(
+                                        highestLogLevel
+                                    ) { acc, item -> acc.highestLogLevel(item.level) }
+                                )
+                            } else {
+                                copy(isLoading = false)
+                            }
+                        }
+                    )
+                }
             }
         }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        dispatcher.cancelAllNow()
     }
 }

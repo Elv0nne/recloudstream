@@ -102,6 +102,7 @@ import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.APP_STR
 import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.localListApi
 import com.lagradost.cloudstream3.syncproviders.SyncAPI
 import com.lagradost.cloudstream3.ui.APIRepository
+import com.lagradost.cloudstream3.ui.clearSharedPoolsForContext
 import com.lagradost.cloudstream3.ui.SyncWatchType
 import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.ui.account.AccountHelper.showAccountSelectLinear
@@ -736,6 +737,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         detachBackPressedCallback("MainActivityDefault")
         TvFocus.clearIfMatches(tvFocusOutlineView)
         tvFocusOutlineView = null
+        clearSharedPoolsForContext(this)
         super.onDestroy()
     }
 

@@ -725,11 +725,15 @@ constructor(
         // Content-Length is not applicable to other types of formats
         if (this.type != ExtractorLinkType.VIDEO) return null
 
-        videoSize = videoSize ?: runCatching {
+        videoSize = videoSize ?: try {
             val response =
                 app.head(this.url, headers = headers, referer = referer, timeout = timeoutSeconds)
             response.headers["Content-Length"]?.toLong()
-        }.getOrNull()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
 
         return videoSize
     }
@@ -843,7 +847,7 @@ constructor(
  * Removes https:// and www.
  * To match urls regardless of schema, perhaps Url() can be used?
  */
-val schemaStripRegex = Regex("""^(https:|)//(www\.|)""")
+val schemaStripRegex = Regex("""^(https?:|)//(www\.|)""")
 
 enum class Qualities(var value: Int, val defaultPriority: Int) {
     Unknown(400, 4),
@@ -942,10 +946,12 @@ suspend fun loadExtractor(
     val currentUrl = unshortenLinkSafe(url)
     val compareUrl = currentUrl.lowercase().replace(schemaStripRegex, "")
 
+    val snapshot = extractorApis.withLock { extractorApis.toList() }
+
     // Iterate in reverse order so the new registered ExtractorApi takes priority
-    for (index in extractorApis.lastIndex downTo 0) {
-        val extractor = extractorApis[index]
-        if (compareUrl.startsWith(extractor.mainUrl.replace(schemaStripRegex, ""))) {
+    for (index in snapshot.lastIndex downTo 0) {
+        val extractor = snapshot[index]
+        if (compareUrl.startsWith(extractor.mainUrl.lowercase().replace(schemaStripRegex, ""))) {
             try {
                 extractor.getUrl(currentUrl, referer, subtitleCallback, callback)
             } catch (e: CancellationException) {
@@ -959,8 +965,8 @@ suspend fun loadExtractor(
     }
 
     // this is to match mirror domains - like example.com, example.net
-    for (index in extractorApis.lastIndex downTo 0) {
-        val extractor = extractorApis[index]
+    for (index in snapshot.lastIndex downTo 0) {
+        val extractor = snapshot[index]
         if (Levenshtein.partialRatio(
                 extractor.mainUrl,
                 currentUrl
@@ -1347,10 +1353,9 @@ val extractorApis: AtomicMutableList<ExtractorApi> = atomicListOf(
 
 
 fun getExtractorApiFromName(name: String): ExtractorApi {
-    for (api in extractorApis) {
-        if (api.name == name) return api
+    return extractorApis.withLock {
+        extractorApis.firstOrNull { it.name == name } ?: extractorApis[0]
     }
-    return extractorApis[0]
 }
 
 fun requireReferer(name: String): Boolean {

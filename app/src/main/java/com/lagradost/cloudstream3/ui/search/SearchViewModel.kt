@@ -62,7 +62,8 @@ class SearchViewModel : ViewModel() {
     /** Save which providers can searched again and which search result page they are on.
      * Maps provider name to search list.
      * @see [HomeViewModel.expandable] */
-    private val expandableSearches: MutableMap<String, ExpandableSearchList> = mutableMapOf()
+    private val expandableSearches: MutableMap<String, ExpandableSearchList> =
+        java.util.concurrent.ConcurrentHashMap()
 
     private var currentSearchIndex = 0
     private var onGoingSearch: Job? = null
@@ -118,48 +119,40 @@ class SearchViewModel : ViewModel() {
         _searchSuggestions.postValue(emptyList())
     }
 
-    private val lock: MutableSet<String> = mutableSetOf()
+    private val lock: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     // ExpandableHomepageList because the home adapter is reused in the search fragment
     suspend fun expandAndReturn(name: String): HomeViewModel.ExpandableHomepageList? {
-        if (lock.contains(name)) return null
         val query = lastQuery ?: return null
         val repo = repos.find { it.name == name } ?: return null
+        if (!lock.add(name)) return null
 
-        lock += name
-
-        expandableSearches[name]?.let { current ->
-            debugAssert({ !current.hasNext }) {
-                "Expand called when not needed"
-            }
-
-            val nextPage = current.currentPage + 1
-            val next = repo.search(query, nextPage)
-            if (next is Resource.Success) {
-                val nextValue = next.value
-                expandableSearches[name]?.apply {
-                    this.hasNext = nextValue.hasNext
-                    this.currentPage = nextPage
-
-                    debugWarning({ nextValue.items.any { outer -> this.list.any { it.url == outer.url } } }) {
-                        "Expanded search contained an item that was previously already in the list.\nQuery = $query, ${nextValue.items} = ${this.list}"
-                    }
-
-                    // just to be sure we are not adding the same shit for some reason
-                    // Avoids weird behavior in the recyclerview by recreating the list
-                    this.list = (this.list + nextValue.items).distinctBy { it.url }
-                } ?: debugWarning {
-                    "Expanded an item not in search load named $name, current list is ${expandableSearches.keys}"
+        try {
+            expandableSearches[name]?.let { current ->
+                debugAssert({ !current.hasNext }) {
+                    "Expand called when not needed"
                 }
-            } else {
-                current.hasNext = false
+
+                val nextPage = current.currentPage + 1
+                val next = repo.search(query, nextPage)
+                if (next is Resource.Success) {
+                    val nextValue = next.value
+                    val updatedList = (current.list + nextValue.items).distinctBy { it.url }
+                    debugWarning({ nextValue.items.any { outer -> current.list.any { it.url == outer.url } } }) {
+                        "Expanded search contained an item that was previously already in the list.\nQuery = $query, ${nextValue.items} = ${current.list}"
+                    }
+                    expandableSearches[name] = ExpandableSearchList(updatedList, nextPage, nextValue.hasNext)
+                } else {
+                    expandableSearches[name] = ExpandableSearchList(current.list, current.currentPage, false)
+                }
+
+                val snapshot = expandableSearches.toMap()
+                _searchResponse.postValue(Resource.Success(bundleSearch(snapshot)))
+                _currentSearch.postValue(snapshot)
             }
-
-            _searchResponse.postValue(Resource.Success(bundleSearch(expandableSearches)))
-            _currentSearch.postValue(expandableSearches)
+        } finally {
+            lock.remove(name)
         }
-
-        lock -= name
 
         val item = expandableSearches[name] ?: return null
         return HomeViewModel.ExpandableHomepageList(
@@ -169,7 +162,7 @@ class SearchViewModel : ViewModel() {
         )
     }
 
-    private fun bundleSearch(lists: MutableMap<String, ExpandableSearchList>): ExpandableSearchList {
+    private fun bundleSearch(lists: Map<String, ExpandableSearchList>): ExpandableSearchList {
         if (lists.size == 1) {
             return lists.values.first()
         }
@@ -240,13 +233,14 @@ class SearchViewModel : ViewModel() {
                             ExpandableSearchList(searchValue.items, 1, searchValue.hasNext)
                     }
 
-                    _currentSearch.postValue(expandableSearches)
+                    _currentSearch.postValue(expandableSearches.toMap())
                 }
 
                 if (currentSearchIndex != currentIndex) return@withContext // this should prevent rewrite of existing data bug
 
-                _currentSearch.postValue(expandableSearches)
-                val list = bundleSearch(expandableSearches)
+                val snapshot = expandableSearches.toMap()
+                _currentSearch.postValue(snapshot)
+                val list = bundleSearch(snapshot)
 
                 _searchResponse.postValue(Resource.Success(list))
             }

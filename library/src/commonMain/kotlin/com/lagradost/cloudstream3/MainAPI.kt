@@ -29,6 +29,8 @@ import io.ktor.http.takeFrom
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.RequestBody.Companion.toRequestBody
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
@@ -115,13 +117,17 @@ object APIHolder {
 
     val allProviders = atomicListOf<MainAPI>()
 
+    private val apiLock = SynchronizedObject()
+
     fun initAll() {
         allProviders.withLock {
             for (api in allProviders) {
                 api.init()
             }
         }
-        apiMap = null
+        synchronized(apiLock) {
+            apiMap = null
+        }
     }
 
     /** String extension function to Capitalize first char of string.*/
@@ -133,21 +139,21 @@ object APIHolder {
     var apiMap: Map<String, Int>? = null
 
     fun addPluginMapping(plugin: MainAPI) {
-        apis.withLock {
+        synchronized(apiLock) {
             apis = apis + plugin
+            apiMap = apis.mapIndexed { index, api -> api.name to index }.toMap()
         }
-        initMap(true)
     }
 
     fun removePluginMapping(plugin: MainAPI) {
-        apis.withLock {
+        synchronized(apiLock) {
             apis = apis.filter { it != plugin }
+            apiMap = apis.mapIndexed { index, api -> api.name to index }.toMap()
         }
-        initMap(true)
     }
 
     private fun initMap(forcedUpdate: Boolean = false) {
-        apis.withLock {
+        synchronized(apiLock) {
             if (apiMap == null || forcedUpdate)
                 apiMap = apis.mapIndexed { index, api -> api.name to index }.toMap()
         }
@@ -156,12 +162,14 @@ object APIHolder {
     fun getApiFromNameNull(apiName: String?): MainAPI? {
         if (apiName == null) return null
         return allProviders.withLock {
-            initMap()
-            apis.withLock {
+            synchronized(apiLock) {
+                if (apiMap == null) {
+                    apiMap = apis.mapIndexed { index, api -> api.name to index }.toMap()
+                }
                 apiMap?.get(apiName)?.let { apis.getOrNull(it) }
+            }
                 // Leave the ?. null check, it can crash regardless
                 ?: allProviders.firstOrNull { it.name == apiName }
-            }
         }
     }
 
@@ -228,6 +236,7 @@ object APIHolder {
         return null
     }
 
+    private val trackerCacheLock = SynchronizedObject()
     private var trackerCache: HashMap<String, AniSearch> = hashMapOf()
 
     /** backwards compatibility, use getTracker4 instead */
@@ -257,9 +266,9 @@ object APIHolder {
 
             val mainTitle = titles[0]
             val search =
-                trackerCache[mainTitle]
+                synchronized(trackerCacheLock) { trackerCache[mainTitle] }
                     ?: searchAnilist(mainTitle)?.also {
-                        trackerCache[mainTitle] = it
+                        synchronized(trackerCacheLock) { trackerCache[mainTitle] = it }
                     } ?: return null
 
             val res = search.data?.page?.media?.find { media ->
@@ -270,7 +279,7 @@ object APIHolder {
                     }
                 } ?: false
 
-                val matchingTypes = types?.any { it.name.equals(media.format, true) } == true
+                val matchingTypes = types == null || types.any { it.name.equals(media.format, true) }
                 if (lessAccurate) matchingTitles || matchingTypes && matchingYears else matchingTitles && matchingTypes && matchingYears
             } ?: return null
 
@@ -2629,9 +2638,19 @@ fun Episode.addDate(date: String?, format: String = "yyyy-MM-dd") {
                  * 2. If it has time but no offset (e.g. "2026-05-17 14:35"), fall back to device timezone
                  * 3. If it's date-only (e.g. "2026-05-17"), use start of day in device timezone
                  */
-                runCatching { components.toInstantUsingOffset().toEpochMilliseconds() }
-                    .recoverCatching { components.toLocalDateTime().toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds() }
-                    .getOrElse { components.toLocalDate().atStartOfDayIn(TimeZone.currentSystemDefault()).toEpochMilliseconds() }
+                val hasOffset = components.offsetIsNegative != null ||
+                    components.offsetHours != null ||
+                    components.offsetMinutesOfHour != null ||
+                    components.offsetSecondsOfMinute != null
+                if (hasOffset) {
+                    components.toInstantUsingOffset().toEpochMilliseconds()
+                } else {
+                    runCatching {
+                        components.toLocalDateTime().toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds()
+                    }.getOrElse {
+                        components.toLocalDate().atStartOfDayIn(TimeZone.currentSystemDefault()).toEpochMilliseconds()
+                    }
+                }
             }
     }.onFailure { logError(it) }.getOrNull()
 }

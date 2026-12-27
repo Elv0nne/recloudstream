@@ -23,13 +23,30 @@ abstract class NoStateAdapter<T : Any>(
     diffCallback: DiffUtil.ItemCallback<T> = BaseDiffCallback()
 ) : BaseAdapter<T, Any>(0, diffCallback)
 
+private val allSharedPools = java.util.Collections.synchronizedList(
+    mutableListOf<WeakHashMap<Context, RecyclerView.RecycledViewPool>>()
+)
+
 /** Creates a new shared pool, using the supplied lambda as a constructor.
  *
  * The reason for this complicated structure is that a pool should not be shared between contexts
  * as it makes coil fuck up, and theming.
  * */
-fun newSharedPool(lambda: RecyclerView.RecycledViewPool.() -> Unit = { }): Pair<WeakHashMap<Context, RecyclerView.RecycledViewPool>, RecyclerView.RecycledViewPool.() -> Unit> =
-    WeakHashMap<Context, RecyclerView.RecycledViewPool>() to lambda
+fun newSharedPool(lambda: RecyclerView.RecycledViewPool.() -> Unit = { }): Pair<WeakHashMap<Context, RecyclerView.RecycledViewPool>, RecyclerView.RecycledViewPool.() -> Unit> {
+    val map = WeakHashMap<Context, RecyclerView.RecycledViewPool>()
+    allSharedPools.add(map)
+    return map to lambda
+}
+
+/** Clears and removes all shared RecycledViewPools associated with [context] to prevent Activity leaks. */
+fun clearSharedPoolsForContext(context: Context) {
+    val pools = synchronized(allSharedPools) { allSharedPools.toList() }
+    for (poolMap in pools) {
+        synchronized(poolMap) {
+            poolMap.remove(context)?.clear()
+        }
+    }
+}
 
 /** Sets the shared pool of the recyclerview */
 fun RecyclerView.setRecycledViewPool(pool: Pair<WeakHashMap<Context, RecyclerView.RecycledViewPool>, RecyclerView.RecycledViewPool.() -> Unit>) {

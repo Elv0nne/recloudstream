@@ -150,6 +150,10 @@ data class MultiActiveQuery<T>(
     private val mutex: Mutex = Mutex(),
     private val queries: MutableMap<T, Job> = mutableMapOf()
 ) {
+    fun cancelAllNow() {
+        supervisor.cancel()
+    }
+
     suspend fun cancelAll() {
         mutex.withLock {
             supervisor.cancelAndJoin()
@@ -172,7 +176,7 @@ data class MultiActiveQuery<T>(
     }
 
     suspend fun launch(label: T, block: suspend CoroutineScope.() -> Unit) {
-        val currentScope = CoroutineScope(currentCoroutineContext() + supervisor)
+        val callerContext = currentCoroutineContext()
         val obj: suspend CoroutineScope.() -> Unit = {
             try {
                 withContext(dispatcher) {
@@ -197,6 +201,7 @@ data class MultiActiveQuery<T>(
                 activeJob.cancel()
                 activeJob.join()
             }
+            val currentScope = CoroutineScope(callerContext + supervisor)
             queries[label] = currentScope.launch(block = obj)
         }
     }

@@ -55,6 +55,7 @@ open class ParentItemAdapter(
         var currentListName: String = ""
         var expandCount: Int = 0
         var scrollListenerAttached: Boolean = false
+        var expandCallback: ((String) -> Unit)? = null
 
         override fun save(): Bundle = Bundle().apply {
             val recyclerView = (binding as? HomepageParentBinding)?.homeChildRecyclerview
@@ -144,6 +145,7 @@ open class ParentItemAdapter(
             if (parentHolder != null) {
                 parentHolder.currentListName = info.name
                 parentHolder.expandCount = 0
+                parentHolder.expandCallback = expandCallback
                 if (!parentHolder.scrollListenerAttached) {
                     parentHolder.scrollListenerAttached = true
                     homeChildRecyclerview.addOnScrollListener(object :
@@ -161,7 +163,7 @@ open class ParentItemAdapter(
                             val hasNext = adapter.hasNext
                             if (!recyclerView.isRecyclerScrollable() && hasNext && parentHolder.expandCount != count) {
                                 parentHolder.expandCount = count
-                                expandCallback?.invoke(parentHolder.currentListName)
+                                parentHolder.expandCallback?.invoke(parentHolder.currentListName)
                             }
                         }
                     })

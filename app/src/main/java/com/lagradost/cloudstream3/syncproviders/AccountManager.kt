@@ -31,6 +31,7 @@ abstract class AccountManager {
         val subSourceApi = SubSourceApi()
         val animeSkipApi = AnimeSkipAuth()
 
+        internal val cacheLock = Any()
         var cachedAccounts: MutableMap<String, Array<AuthData>>
         var cachedAccountIds: MutableMap<String, Int>
 
@@ -48,7 +49,7 @@ abstract class AccountManager {
         fun updateAccounts(prefix: String, array: Array<AuthData>) {
             require(prefix != "NONE")
             setKey(ACCOUNT_TOKEN, "${prefix}/${DataStoreHelper.currentAccount}", array)
-            synchronized(cachedAccounts) {
+            synchronized(cacheLock) {
                 cachedAccounts[prefix] = array
             }
         }
@@ -56,7 +57,7 @@ abstract class AccountManager {
         fun updateAccountsId(prefix: String, id: Int) {
             require(prefix != "NONE")
             setKey(ACCOUNT_IDS, "${prefix}/${DataStoreHelper.currentAccount}", id)
-            synchronized(cachedAccountIds) {
+            synchronized(cacheLock) {
                 cachedAccountIds[prefix] = id
             }
         }
@@ -75,19 +76,22 @@ abstract class AccountManager {
         )
 
         fun updateAccountIds() {
+            val data = mutableMapOf<String, Array<AuthData>>()
             val ids = mutableMapOf<String, Int>()
             for (api in allApis) {
-                ids.put(
-                    api.idPrefix,
+                data[api.idPrefix] = accounts(api.idPrefix)
+                ids[api.idPrefix] =
                     getKey<Int>(
                         ACCOUNT_IDS,
                         "${api.idPrefix}/${DataStoreHelper.currentAccount}",
                         NONE_ID
                     ) ?: NONE_ID
-                )
             }
-            synchronized(cachedAccountIds) {
-                cachedAccountIds = ids
+            synchronized(cacheLock) {
+                cachedAccounts.clear()
+                cachedAccounts.putAll(data)
+                cachedAccountIds.clear()
+                cachedAccountIds.putAll(ids)
             }
         }
 

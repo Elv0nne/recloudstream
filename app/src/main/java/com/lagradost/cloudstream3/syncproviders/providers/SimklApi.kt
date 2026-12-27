@@ -111,7 +111,9 @@ class SimklApi : SyncAPI() {
 
         fun cleanOldCache() {
             getKeys(SIMKL_CACHE_KEY)?.forEach {
-                val isOld = getKey<CacheFreshness>(it)?.validUntil?.isFresh() == false
+                val isOld = getKey<String>(it)?.let { json ->
+                    tryParseJson<CacheFreshness>(json)
+                }?.validUntil?.isFresh() == false
                 if (isOld) removeKey(it)
             }
         }
@@ -1034,13 +1036,14 @@ class SimklApi : SyncAPI() {
         ).maxOf { getUnixTime(it) ?: -1 }
 
         debugPrint { "Cache times: lastCacheUpdate=$lastCacheUpdate, lastRemoval=$lastRemoval, lastRealUpdate=$lastRealUpdate" }
+        var fetchedFromNetwork = false
         val list = if (lastCacheUpdate == null || lastCacheUpdate < lastRemoval) {
             debugPrint { "Full list update in ${this.name}." }
-            setKey(SIMKL_CACHED_LIST_TIME, userId, lastRemoval)
+            fetchedFromNetwork = true
             getSyncListSince(auth, null)
         } else if (lastCacheUpdate < lastRealUpdate || lastCacheUpdate < lastScoreTime) {
             debugPrint { "Partial list update in ${this.name}." }
-            setKey(SIMKL_CACHED_LIST_TIME, userId, lastCacheUpdate)
+            fetchedFromNetwork = true
             AllItemsResponse.merge(
                 getSyncListCached(auth),
                 getSyncListSince(auth, lastCacheUpdate),
@@ -1051,7 +1054,13 @@ class SimklApi : SyncAPI() {
         }
 
         debugPrint { "List sizes: movies=${list?.movies?.size}, shows=${list?.shows?.size}, anime=${list?.anime?.size}" }
-        setKey(SIMKL_CACHED_LIST, userId, list)
+        if (list != null) {
+            setKey(SIMKL_CACHED_LIST, userId, list)
+            if (fetchedFromNetwork) {
+                val newCacheTime = maxOf(lastRemoval, lastRealUpdate, lastScoreTime, APIHolder.unixTime)
+                setKey(SIMKL_CACHED_LIST_TIME, userId, newCacheTime)
+            }
+        }
         return list
     }
 

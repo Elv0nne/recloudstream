@@ -211,7 +211,7 @@ object VideoDownloadManager {
         data object PartialSuccess : DownloadStatus {
             override val retrySame = true
             override val tryNext = false
-            override val success = true
+            override val success = false
         }
 
         /** bad config, skip all mirrors as every call to download will have the same bad config */
@@ -234,7 +234,7 @@ object VideoDownloadManager {
     const val KEY_RESUME_IN_QUEUE = "download_resume_queue_key"
 //    private const val KEY_RESUME_QUEUE_PACKAGES = "download_q_resume"
 
-    val downloadStatus = HashMap<Int, DownloadType>()
+    val downloadStatus: MutableMap<Int, DownloadType> = java.util.concurrent.ConcurrentHashMap()
     val downloadStatusEvent = Event<Pair<Int, DownloadType>>()
     val downloadDeleteEvent = Event<Int>()
     val downloadEvent = Event<Pair<Int, DownloadActionType>>()
@@ -852,9 +852,20 @@ object VideoDownloadManager {
                 referer = referer,
                 verify = false
             )
+
+            if (!request.okhttpResponse.isSuccessful) {
+                request.okhttpResponse.closeQuietly()
+                throw IOException("HTTP ${request.code} while downloading $url")
+            }
+            if (startByte > 0L && request.code != 206) {
+                request.okhttpResponse.closeQuietly()
+                throw IOException("Expected HTTP 206 Partial Content for range startByte=$startByte, got HTTP ${request.code}")
+            }
+
             val requestStream = request.body.byteStream()
 
             var read: Int
+            var failed = false
 
             try {
                 while (requestStream.read(buffer, 0, bufferSize).also { read = it } >= 0) {
@@ -873,8 +884,14 @@ object VideoDownloadManager {
                 throw e
             } catch (t: Throwable) {
                 logError(t)
+                failed = true
             } finally {
                 requestStream.closeQuietly()
+                request.okhttpResponse.closeQuietly()
+            }
+
+            if (failed && endByte == null) {
+                throw IOException("Stream interrupted at byte $currentByte")
             }
 
             return@withContext currentByte
@@ -928,10 +945,15 @@ object VideoDownloadManager {
         require(chuckSize > 1000)
 
         val headRequest = app.head(url = url, headers = headers, referer = referer, verify = false)
-        var contentLength = headRequest.size
-        if (contentLength != null && contentLength <= 0) contentLength = null
+        var contentLength: Long?
+        val acceptRanges: String?
+        headRequest.okhttpResponse.use {
+            contentLength = headRequest.size
+            if (contentLength != null && contentLength!! <= 0) contentLength = null
+            acceptRanges = headRequest.headers["Accept-Ranges"]
+        }
 
-        val hasRangeSupport = when (headRequest.headers["Accept-Ranges"]?.lowercase()?.trim()) {
+        val hasRangeSupport = when (acceptRanges?.lowercase()?.trim()) {
             // server has stated it has no support
             "none" -> false
             // server has stated it has support
@@ -939,10 +961,9 @@ object VideoDownloadManager {
             // if null or undefined (as bytes is the only range unit formally defined)
             // If the get request returns partial content we support range
             else -> {
-                headRequest.headers["Accept-Ranges"]?.let { range ->
+                acceptRanges?.let { range ->
                     Log.v(TAG, "Unknown Accept-Ranges tag: $range")
                 }
-                // as we don't poll the body this should be fine
                 val getRequest = app.get(
                     url,
                     headers = headers + mapOf(
@@ -957,24 +978,26 @@ object VideoDownloadManager {
                     referer = referer,
                     verify = false
                 )
-                // if head request did not work then we can just look for the size here too
-                // https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Range
-                if (contentLength == null) {
-                    contentLength =
-                        getRequest.headers["Content-Range"]?.trim()?.lowercase()?.let { range ->
-                            // we only support "bytes" unit
-                            if (range.startsWith("bytes")) {
-                                // may be '*' if unknown
-                                range.substringAfter("/").toLongOrNull()
-                            } else {
-                                Log.v(TAG, "Unknown Content-Range unit: $range")
-                                null
+                getRequest.okhttpResponse.use {
+                    // if head request did not work then we can just look for the size here too
+                    // https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Range
+                    if (contentLength == null) {
+                        contentLength =
+                            getRequest.headers["Content-Range"]?.trim()?.lowercase()?.let { range ->
+                                // we only support "bytes" unit
+                                if (range.startsWith("bytes")) {
+                                    // may be '*' if unknown
+                                    range.substringAfter("/").toLongOrNull()
+                                } else {
+                                    Log.v(TAG, "Unknown Content-Range unit: $range")
+                                    null
+                                }
                             }
-                        }
-                }
+                    }
 
-                // supports range if status is partial content https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/206
-                getRequest.code == 206
+                    // supports range if status is partial content https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/206
+                    getRequest.code == 206
+                }
             }
         }
 

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.lagradost.cloudstream3.utils.AppUtils.parseJson
 import com.lagradost.cloudstream3.utils.AppUtils.toJsonLiteral
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 
 /**
@@ -21,7 +22,10 @@ class DataPreferenceStore(private val sharedPreferences: SharedPreferences) : Pr
 
     companion object {
         private val keyFlow: MutableSharedFlow<String?> =
-            MutableSharedFlow(extraBufferCapacity = 16)
+            MutableSharedFlow(
+                extraBufferCapacity = 64,
+                onBufferOverflow = BufferOverflow.DROP_OLDEST,
+            )
     }
 
     override fun getString(key: String, defaultValue: String): PreferenceData<String> {

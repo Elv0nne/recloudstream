@@ -1,7 +1,6 @@
 package com.lagradost.cloudstream3.utils
 
 import com.lagradost.cloudstream3.mvvm.logError
-import kotlin.math.pow
 
 // https://github.com/cylonu87/JsUnpacker
 class JsUnpacker(packedJS: String?) {
@@ -74,21 +73,22 @@ class JsUnpacker(packedJS: String?) {
     private inner class Unbase(private val radix: Int) {
         private val ALPHABET_62 = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
         private val ALPHABET_95 =
-            " !\"#$%&\\'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+            " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
         private var alphabet: String? = null
-        private var dictionary: HashMap<String, Int>? = null
+        private var dictionary: HashMap<Char, Int>? = null
 
         fun unbase(str: String): Int {
-            var ret = 0
             if (alphabet == null) {
-                ret = str.toInt(radix)
-            } else {
-                val tmp = StringBuilder(str).reverse().toString()
-                for (i in tmp.indices) {
-                    ret += (radix.toDouble().pow(i.toDouble()) * dictionary!![tmp.substring(i, i + 1)]!!).toInt()
-                }
+                return if (radix in 2..36) str.toIntOrNull(radix) ?: -1 else -1
             }
-            return ret
+            val dict = dictionary ?: return -1
+            var ret = 0L
+            for (ch in str) {
+                val digit = dict[ch] ?: return -1
+                ret = ret * radix + digit
+                if (ret > Int.MAX_VALUE) return -1
+            }
+            return ret.toInt()
         }
 
         init {
@@ -99,9 +99,12 @@ class JsUnpacker(packedJS: String?) {
                     radix == 62 -> alphabet = ALPHABET_62
                     radix == 95 -> alphabet = ALPHABET_95
                 }
-                dictionary = HashMap(95)
-                for (i in 0 until alphabet!!.length) {
-                    dictionary!![alphabet!!.substring(i, i + 1)] = i
+                alphabet?.let { alpha ->
+                    val dict = HashMap<Char, Int>(alpha.length)
+                    for (i in alpha.indices) {
+                        dict[alpha[i]] = i
+                    }
+                    dictionary = dict
                 }
             }
         }

@@ -249,6 +249,7 @@ data class DerivedRepositoryState(
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is DerivedRepositoryState) return false
+        if (languageCount != other.languageCount) return false
         if (downloadedAndEnabled != other.downloadedAndEnabled) return false
         if (downloadedAndDisabled != other.downloadedAndDisabled) return false
         if (notDownloaded != other.notDownloaded) return false
@@ -257,7 +258,8 @@ data class DerivedRepositoryState(
     }
 
     override fun hashCode(): Int {
-        var result = downloadedAndEnabled
+        var result = languageCount.hashCode()
+        result = 31 * result + downloadedAndEnabled
         result = 31 * result + downloadedAndDisabled
         result = 31 * result + notDownloaded
         result = 31 * result + countOfTypes.contentHashCode()
@@ -274,7 +276,10 @@ data class DerivedRepositoryState(
 
         val newCountOfTypes = countOfTypes.copyOf()
         for (type in value.info.tvTypes) {
-            newCountOfTypes[type.ordinal] = newCountOfTypes[type.ordinal] + 1
+            newCountOfTypes[type.ordinal] = newCountOfTypes[type.ordinal] - 1
+        }
+        if (value.info.tvTypes.isEmpty()) {
+            newCountOfTypes[TvType.Others.ordinal] -= 1
         }
         if (value.info.tvTypes.isEmpty()) {
             newCountOfTypes[TvType.Others.ordinal] += 1
@@ -299,7 +304,10 @@ data class DerivedRepositoryState(
 
         val newCountOfTypes = countOfTypes.copyOf()
         for (type in value.info.tvTypes) {
-            newCountOfTypes[type.ordinal] = newCountOfTypes[type.ordinal] + 1
+            newCountOfTypes[type.ordinal] = newCountOfTypes[type.ordinal] - 1
+        }
+        if (value.info.tvTypes.isEmpty()) {
+            newCountOfTypes[TvType.Others.ordinal] -= 1
         }
         val language = if (value.info.language.isNullOrBlank()) "" else value.info.language
         val count = languageCount[language]?.minus(1) ?: 0
@@ -481,6 +489,12 @@ class ExtensionsViewModel2(
     private val addRepositoryDispatcher = SingleActiveQuery(dispatcher = Dispatchers.IO)
     private val updatePluginsDispatcher = SingleActiveQuery(dispatcher = Dispatchers.IO)
 
+    override fun onCleared() {
+        super.onCleared()
+        repositoryDispatcher.cancelAllNow()
+        downloadDispatcher.cancelAllNow()
+    }
+
     @OptIn(ExperimentalAtomicApi::class)
     override fun onAction(action: ExtensionsAction) {
         when (action) {
@@ -513,6 +527,7 @@ class ExtensionsViewModel2(
                         updateState {
                             copy(updateAllPluginsDialog = null)
                         }
+                        downloadDispatcher.cancelAll()
                     }
                 }
             }
@@ -893,6 +908,7 @@ class ExtensionsViewModel2(
                         failed += 1
                     }
                     updateState {
+                        if (updateAllPluginsDialog == null) return@updateState this
                         copy(
                             updateAllPluginsDialog = PluginsUpdatingDialog(
                                 total = total,
@@ -924,8 +940,8 @@ class ExtensionsViewModel2(
 
     private suspend fun downloadPlugin(plugin: Plugin): Boolean {
         val source = plugin.source ?: return false
-        runCatching {
-            manager.downloadPlugin(
+        return try {
+            val downloadLocation = manager.downloadPlugin(
                 source = source,
                 downloadProgress = { downloadedBytes, totalBytes ->
                     updateState {
@@ -940,22 +956,27 @@ class ExtensionsViewModel2(
                     }
                 }
             )
-        }.onFailure { t ->
-            updateState {
-                copy(plugins = plugins.updating(plugin.uuid) {
-                    copy(status = PluginStatus.Failed(t))
-                })
-            }
-            return false
-        }.onSuccess { downloadLocation ->
             updateState {
                 copy(plugins = plugins.updating(plugin.uuid) {
                     copy(status = PluginStatus.Idle, downloadLocation = downloadLocation)
                 })
             }
-            return true
+            true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            updateState {
+                copy(plugins = plugins.updating(plugin.uuid) {
+                    copy(status = PluginStatus.Idle)
+                })
+            }
+            throw e
+        } catch (t: Throwable) {
+            updateState {
+                copy(plugins = plugins.updating(plugin.uuid) {
+                    copy(status = PluginStatus.Failed(t))
+                })
+            }
+            false
         }
-        return false
     }
 
     private suspend fun loadRepository(uuid: Uuid, repository: RepositoryInfo) {
@@ -1053,7 +1074,7 @@ class ExtensionsViewModel2(
 
                 copy(
                     plugins =
-                        if (newPlugins != plugins) {
+                        if (newPlugins != plugins.data) {
                             plugins.setTo(newPlugins)
                         } else {
                             plugins
@@ -1071,6 +1092,7 @@ class ExtensionsViewModel2(
 
         val repositories = state.value.repositories.data
         for ((uuid, repository) in repositories) {
+            if (uuid == localUuid) continue
             loadRepository(uuid, repository.info)
         }
     }

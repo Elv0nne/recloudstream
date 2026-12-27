@@ -11,6 +11,7 @@ import java.nio.ByteOrder
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.pow
+import kotlin.math.roundToInt
 
 /**
  * A dynamic range compressor for the audio player.
@@ -118,6 +119,7 @@ class DynamicRangeCompressor : AudioProcessor {
     private var lastReleaseMs  = -1f
     private var lastSampleRate = -1
 
+    private var buffer: ByteBuffer = AudioProcessor.EMPTY_BUFFER
     private var outputBuffer: ByteBuffer = AudioProcessor.EMPTY_BUFFER
     private var inputEnded = false
 
@@ -126,7 +128,9 @@ class DynamicRangeCompressor : AudioProcessor {
     override fun configure(inputAudioFormat: AudioFormat): AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
             inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT) {
-            return inputAudioFormat  // pass unsupported formats through unchanged
+            format = AudioFormat.NOT_SET
+            isFloat = false
+            return AudioFormat.NOT_SET
         }
         format       = inputAudioFormat
         isFloat      = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
@@ -188,7 +192,12 @@ class DynamicRangeCompressor : AudioProcessor {
             input.position(frameStart)
             repeat(channelCount) {
                 val s = input.getShort() / 32768f
-                out.putShort((s * gain).coerceIn(-1f, 1f).let { (it * 32768f).toInt().toShort() })
+                out.putShort(
+                    (s * gain * 32767f)
+                        .roundToInt()
+                        .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                        .toShort()
+                )
             }
         }
     }
@@ -225,6 +234,7 @@ class DynamicRangeCompressor : AudioProcessor {
 
     override fun reset() {
         flush()
+        buffer = AudioProcessor.EMPTY_BUFFER
         format = AudioFormat.NOT_SET
         isFloat = false
     }
@@ -241,12 +251,13 @@ class DynamicRangeCompressor : AudioProcessor {
     }
 
     private fun replaceOutputBuffer(size: Int): ByteBuffer {
-        if (outputBuffer.capacity() < size) {
-            outputBuffer = ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder())
+        if (buffer.capacity() < size) {
+            buffer = ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder())
         } else {
-            outputBuffer.clear()
+            buffer.clear()
         }
-        return outputBuffer
+        outputBuffer = buffer
+        return buffer
     }
 
     private fun updateCoefficients() {

@@ -16,8 +16,10 @@ import okhttp3.Response
 // As seen in https://github.com/anime-dl/anime-downloader/blob/master/anime_downloader/sites/erairaws.py
 @AnyThread
 class DdosGuardKiller(private val alwaysBypass: Boolean) : Interceptor {
-    val savedCookiesMap = mutableMapOf<String, Map<String, String>>()
+    val savedCookiesMap: MutableMap<String, Map<String, String>> =
+        java.util.concurrent.ConcurrentHashMap()
 
+    @Volatile
     private var ddosBypassPath: String? = null
 
     override fun intercept(chain: Interceptor.Chain): Response = runBlocking {

@@ -74,7 +74,18 @@ object M3u8Helper2 {
 
     private val ENCRYPTION_DETECTION_REGEX = Regex("#EXT-X-KEY:METHOD=([^,]+),")
     private val ENCRYPTION_URL_IV_REGEX =
-        Regex("#EXT-X-KEY:METHOD=([^,]+),URI=\"([^\"]+)\"(?:,IV=(.*))?")
+        Regex("#EXT-X-KEY:METHOD=([^,]+),URI=\"([^\"]+)\"(?:,IV=(?:0[xX])?([0-9a-fA-F]+))?")
+
+    internal fun parseHlsIv(hex: String): ByteArray {
+        val cleaned = hex.trim().removePrefix("0x").removePrefix("0X")
+        if (cleaned.isEmpty()) return byteArrayOf()
+        val padded = cleaned.padStart(32, '0').takeLast(32)
+        return ByteArray(16) { i ->
+            val hi = padded[i * 2].digitToIntOrNull(16) ?: return byteArrayOf()
+            val lo = padded[i * 2 + 1].digitToIntOrNull(16) ?: return byteArrayOf()
+            ((hi shl 4) or lo).toByte()
+        }
+    }
     private val QUALITY_REGEX =
         Regex("""#EXT-X-STREAM-INF:(?:(?:.*?(?:RESOLUTION=\d+x(\d+)).*?\s+(.*))|(?:.*?\s+(.*)))""")
     private val TS_EXTENSION_REGEX =
@@ -205,7 +216,7 @@ object M3u8Helper2 {
                 } catch (e: IllegalArgumentException) {
                     return null
                 } catch (e: CancellationException) {
-                    return null
+                    throw e
                 } catch (t: Throwable) {
                     delay(failDelay)
                 }
@@ -224,7 +235,7 @@ object M3u8Helper2 {
                 } catch (e: IllegalArgumentException) {
                     return null
                 } catch (e: CancellationException) {
-                    return null
+                    throw e
                 } catch (t: Throwable) {
                     delay(failDelay)
                 }
@@ -331,7 +342,7 @@ object M3u8Helper2 {
             encryptionState = true
             val encryptionUrl = resolveUrl(playlistStream.streamUrl, match[2])
 
-            encryptionIv = match[3].encodeToByteArray()
+            encryptionIv = parseHlsIv(match[3])
             val encryptionKeyResponse =
                 app.get(encryptionUrl, headers = playlistStream.headers, verify = false)
             val body = encryptionKeyResponse.body

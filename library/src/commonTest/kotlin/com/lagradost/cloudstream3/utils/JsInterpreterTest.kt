@@ -2432,4 +2432,28 @@ class JsInterpreterTest {
         assertEquals("hi", ctx.str("'h'+'i'"))
         assertFalse(ctx.bool("1 > 2"))
     }
+
+    @Test
+    fun bitwise32BitAndUnsignedRightShiftSemantics() {
+        assertEquals(-1.0, num("0xFFFFFFFF | 0"))
+        assertEquals(4294967295.0, num("0xFFFFFFFF >>> 0"))
+        assertEquals(-2147483648.0, num("1 << 31"))
+        assertEquals(1.0, num("1 << 32"))
+        assertEquals(-1.0, num("~0"))
+        assertEquals(0.0, num("~0xFFFFFFFF"))
+        assertEquals(2147483647.0, num("-1 >>> 1"))
+        assertEquals(878082048.0, num("0x12345678 << 8"))
+    }
+
+    @Test
+    fun stringRelationalComparisonsAndBuiltins() {
+        assertTrue(bool("'a' < 'b'"))
+        assertTrue(bool("'z' >= 'a'"))
+        assertFalse(bool("'b' < 'a'"))
+        assertEquals(2.0, num("['a', 'b', 'a'].indexOf('a', 1)"))
+        assertEquals(4.0, num("'ababa'.indexOf('a', 3)"))
+        assertEquals(2.0, num("'ababa'.lastIndexOf('a', 3)"))
+        assertEquals("123", str("String(123)"))
+        assertTrue(bool("'hello' instanceof String"))
+    }
 }

@@ -98,6 +98,20 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
     override fun pickLayout(): Int? =
         if (isLayout(PHONE)) R.layout.fragment_library else R.layout.fragment_library_tv
 
+    private var tabLayoutMediator: TabLayoutMediator? = null
+    private var tabSelectedListener: TabLayout.OnTabSelectedListener? = null
+    private var loadingHandler: Handler? = null
+
+    override fun onDestroyView() {
+        loadingHandler?.removeCallbacksAndMessages(null)
+        loadingHandler = null
+        tabLayoutMediator?.detach()
+        tabLayoutMediator = null
+        tabSelectedListener?.let { binding?.libraryTabLayout?.removeOnTabSelectedListener(it) }
+        tabSelectedListener = null
+        super.onDestroyView()
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         binding?.viewpager?.currentItem?.let { currentItem ->
             outState.putInt(VIEWPAGER_ITEM_KEY, currentItem)
@@ -113,7 +127,7 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
         }
         val position = libraryViewModel.currentPage.value ?: 0
         val pages = (libraryViewModel.pages.value as? Resource.Success)?.value ?: return
-        val hasItems = pages[position].items.isNotEmpty()
+        val hasItems = pages.getOrNull(position)?.items?.isNotEmpty() == true
         val isPhone = isLayout(PHONE)
 
         binding.libraryRandom.isVisible = isPhone && hasItems
@@ -343,7 +357,7 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
             }
         }
 
-        val handler = Handler(Looper.getMainLooper())
+        val handler = Handler(Looper.getMainLooper()).also { loadingHandler = it }
 
         observe(libraryViewModel.pages) { resource ->
             when (resource) {
@@ -389,7 +403,7 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                             val randomClickListener = View.OnClickListener {
                                 val position = libraryViewModel.currentPage.value ?: 0
                                 val syncIdName = libraryViewModel.currentSyncApi?.syncIdName ?: return@OnClickListener
-                                pages[position].items.randomOrNull()?.let { item ->
+                                pages.getOrNull(position)?.items?.randomOrNull()?.let { item ->
                                     loadLibraryItem(syncIdName, item.syncId, item)
                                 }
                             }
@@ -428,7 +442,8 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                             viewpager.startAnimation(showAnimation)
                         }
 
-                        TabLayoutMediator(
+                        tabLayoutMediator?.detach()
+                        tabLayoutMediator = TabLayoutMediator(
                             libraryTabLayout,
                             viewpager,
                         ) { tab, position ->
@@ -445,10 +460,10 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                             tab.view.setOnFocusChangeListener { _, _ ->
                                 binding.searchBar.setExpanded(true)
                             }
-                        }.attach()
+                        }.also { it.attach() }
 
-                        binding.libraryTabLayout.addOnTabSelectedListener(object :
-                            TabLayout.OnTabSelectedListener {
+                        tabSelectedListener?.let { binding.libraryTabLayout.removeOnTabSelectedListener(it) }
+                        val listener = object : TabLayout.OnTabSelectedListener {
                             override fun onTabSelected(tab: TabLayout.Tab?) {
                                 binding.libraryTabLayout.selectedTabPosition.let { page ->
                                     libraryViewModel.switchPage(page)
@@ -457,7 +472,9 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
 
                             override fun onTabUnselected(tab: TabLayout.Tab?) = Unit
                             override fun onTabReselected(tab: TabLayout.Tab?) = Unit
-                        })
+                        }
+                        tabSelectedListener = listener
+                        binding.libraryTabLayout.addOnTabSelectedListener(listener)
                     }
                 }
 

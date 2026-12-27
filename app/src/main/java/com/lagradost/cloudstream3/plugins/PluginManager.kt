@@ -300,26 +300,25 @@ object PluginManager {
             "Outdated plugins: ${outdatedPlugins.filter { it.isOutdated }}"
         }
 
-        val updatedPlugins = mutableListOf<String>()
-
-        outdatedPlugins.amap { pluginData ->
+        val updatedPlugins = outdatedPlugins.amap { pluginData ->
             if (pluginData.isDisabled) {
                 //updatedPlugins.add(activity.getString(R.string.single_plugin_disabled, pluginData.onlineData.second.name))
                 unloadPlugin(pluginData.savedData.filePath)
+                null
             } else if (pluginData.isOutdated) {
-                downloadPlugin(
+                val success = downloadPlugin(
                     activity,
                     pluginData.onlineData.plugin.url,
                     pluginData.onlineData.plugin.fileHash,
                     pluginData.savedData.internalName,
                     File(pluginData.savedData.filePath),
                     true
-                ).let { success ->
-                    if (success)
-                        updatedPlugins.add(pluginData.onlineData.plugin.name)
-                }
+                )
+                if (success) pluginData.onlineData.plugin.name else null
+            } else {
+                null
             }
-        }
+        }.filterNotNull()
 
         main {
             val uitext = txt(R.string.plugins_updated, updatedPlugins.size)
@@ -355,7 +354,6 @@ object PluginManager {
     ) {
         assertNonRecursiveCallstack()
 
-        val newDownloadPlugins = mutableListOf<String>()
         val urls = (getKey<Array<RepositoryData>>(REPOSITORIES_KEY)
             ?: emptyArray()) + PREBUILT_REPOSITORIES
         val onlinePlugins = urls.toList().amap {
@@ -418,19 +416,17 @@ object PluginManager {
         }
         //Log.i(TAG, "notDownloadedPlugins => ${notDownloadedPlugins.toJson()}")
 
-        notDownloadedPlugins.amap { pluginData ->
-            downloadPlugin(
+        val newDownloadPlugins = notDownloadedPlugins.amap { pluginData ->
+            val success = downloadPlugin(
                 activity,
                 pluginData.onlineData.plugin.url,
                 pluginData.onlineData.plugin.fileHash,
                 pluginData.savedData.internalName,
                 pluginData.onlineData.repositoryData.url,
                 !pluginData.isDisabled
-            ).let { success ->
-                if (success)
-                    newDownloadPlugins.add(pluginData.onlineData.plugin.name)
-            }
-        }
+            )
+            if (success) pluginData.onlineData.plugin.name else null
+        }.filterNotNull()
 
         main {
             val uitext = txt(R.string.plugins_downloaded, newDownloadPlugins.size)
@@ -636,7 +632,7 @@ object PluginManager {
             // Sets with the proper version
             setPluginData(data.copy(version = version))
 
-            if (plugins.containsKey(filePath)) {
+            if (synchronized(plugins) { plugins.containsKey(filePath) }) {
                 Log.i(TAG, "Plugin with name $name already exists")
                 return true
             }
@@ -657,8 +653,17 @@ object PluginManager {
                     context.resources.configuration
                 )
             }
-            synchronized(plugins) {
-                plugins[filePath] = pluginInstance
+            val alreadyLoaded = synchronized(plugins) {
+                if (plugins.containsKey(filePath)) {
+                    true
+                } else {
+                    plugins[filePath] = pluginInstance
+                    false
+                }
+            }
+            if (alreadyLoaded) {
+                Log.i(TAG, "Plugin with name $name already exists")
+                return true
             }
             synchronized(classLoaders) {
                 classLoaders[loader] = pluginInstance
@@ -688,7 +693,7 @@ object PluginManager {
 
     fun unloadPlugin(absolutePath: String) {
         Log.i(TAG, "Unloading plugin: $absolutePath")
-        val plugin = plugins[absolutePath]
+        val plugin = synchronized(plugins) { plugins[absolutePath] }
         if (plugin == null) {
             Log.w(TAG, "Couldn't find plugin $absolutePath")
             return
@@ -849,47 +854,41 @@ object PluginManager {
                 }
         }.distinctBy { it.onlineData.plugin.url }
 
-        val updatedPlugins = mutableListOf<String>()
-
-        allPlugins.amap { pluginData ->
+        val updatedPlugins = allPlugins.amap { pluginData ->
             if (pluginData.isDisabled) {
                 Log.e(
                     "PluginManager",
                     "Unloading disabled plugin: ${pluginData.onlineData.plugin.name}"
                 )
                 unloadPlugin(pluginData.savedData.filePath)
+                null
             } else {
                 val existingFile = File(pluginData.savedData.filePath)
-                if (existingFile.exists()) existingFile.delete()
-
-                if (downloadPlugin(
-                        activity,
-                        pluginData.onlineData.plugin.url,
-                        pluginData.onlineData.plugin.fileHash,
-                        pluginData.savedData.internalName,
-                        existingFile,
-                        true
-                    )
-                ) {
-                    updatedPlugins.add(pluginData.onlineData.plugin.name)
-                }
-            }
-        }.also {
-            main {
-                val message = if (updatedPlugins.isNotEmpty()) {
-                    activity.getString(R.string.plugins_updated_manually, updatedPlugins.size)
-                } else {
-                    activity.getString(R.string.no_plugins_updated_manually)
-                }
-                showToast(message, Toast.LENGTH_LONG)
-
-                val notificationText = UiText.StringResource(
-                    R.string.plugins_updated_manually,
-                    listOf(updatedPlugins.size)
+                val success = downloadPlugin(
+                    activity,
+                    pluginData.onlineData.plugin.url,
+                    pluginData.onlineData.plugin.fileHash,
+                    pluginData.savedData.internalName,
+                    existingFile,
+                    true
                 )
-                createNotification(activity, notificationText, updatedPlugins)
-
+                if (success) pluginData.onlineData.plugin.name else null
             }
+        }.filterNotNull()
+
+        main {
+            val message = if (updatedPlugins.isNotEmpty()) {
+                activity.getString(R.string.plugins_updated_manually, updatedPlugins.size)
+            } else {
+                activity.getString(R.string.no_plugins_updated_manually)
+            }
+            showToast(message, Toast.LENGTH_LONG)
+
+            val notificationText = UiText.StringResource(
+                R.string.plugins_updated_manually,
+                listOf(updatedPlugins.size)
+            )
+            createNotification(activity, notificationText, updatedPlugins)
         }
 
         loadedOnlinePlugins = true

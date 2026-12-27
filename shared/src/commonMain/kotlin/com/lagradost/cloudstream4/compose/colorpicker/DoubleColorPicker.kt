@@ -204,8 +204,11 @@ private fun hsvColorForPosition(position: Offset, size: IntSize): Pair<Float, Fl
     val sqrt22 = 2.0 * sqrt(2.0)
 
     // https://squircular.blogspot.com/2015/09/mapping-circle-to-square.html
-    val xOut = 0.5 * sqrt(2 + sqrt22 * u + u2 - v2) - 0.5 * sqrt(2 - sqrt22 * u + u2 - v2)
-    val yOut = 0.5 * sqrt(2 + sqrt22 * v - u2 + v2) - 0.5 * sqrt(2 - sqrt22 * v - u2 + v2)
+    val xOut = 0.5 * sqrt((2 + sqrt22 * u + u2 - v2).coerceAtLeast(0.0)) -
+        0.5 * sqrt((2 - sqrt22 * u + u2 - v2).coerceAtLeast(0.0))
+    val yOut = 0.5 * sqrt((2 + sqrt22 * v - u2 + v2).coerceAtLeast(0.0)) -
+        0.5 * sqrt((2 - sqrt22 * v - u2 + v2).coerceAtLeast(0.0))
 
-    return (xOut * 0.5 + 0.5).toFloat() to (yOut * 0.5 + 0.5).toFloat()
+    return (xOut * 0.5 + 0.5).toFloat().coerceIn(0f, 1f) to
+        (yOut * 0.5 + 0.5).toFloat().coerceIn(0f, 1f)
 }
