@@ -12,7 +12,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import kotlin.math.roundToInt
+
+/**
+ * Computes Material3 Slider `steps` (number of intermediate stops between endpoints)
+ * for an [IntProgression], safely clamped to >= 0.
+ */
+fun defaultSliderSteps(valueRange: IntProgression): Int {
+    val step = abs(valueRange.step).coerceAtLeast(1)
+    val span = valueRange.last - valueRange.first
+    if (span <= 0) return 0
+    return ((span / step) - 1).coerceAtLeast(0)
+}
 
 @Composable
 fun Slider(
@@ -21,7 +33,7 @@ fun Slider(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     valueRange: IntProgression = 0..1,
-    @IntRange(from = 0) steps: Int = with(valueRange) { (last - first) - 1 },
+    @IntRange(from = 0) steps: Int = defaultSliderSteps(valueRange),
     onValueChangeFinished: (() -> Unit)? = null,
     colors: SliderColors = SliderDefaults.colors(),
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
@@ -42,13 +54,14 @@ fun Slider(
         )
     },
 ) {
+    val clampedSteps = steps.coerceAtLeast(0)
     Slider(
-        value = value.toFloat(),
-        onValueChange = { onValueChange(it.roundToInt()) },
+        value = value.coerceIn(valueRange.first, valueRange.last).toFloat(),
+        onValueChange = { onValueChange(it.roundToInt().coerceIn(valueRange.first, valueRange.last)) },
         modifier = modifier,
         enabled = enabled,
         valueRange = with(valueRange) { first.toFloat()..last.toFloat() },
-        steps = steps,
+        steps = clampedSteps,
         onValueChangeFinished = onValueChangeFinished,
         colors = colors,
         interactionSource = interactionSource,

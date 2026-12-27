@@ -72,6 +72,8 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
     }
 
     override fun onDestroyView() {
+        binding?.downloadLoading?.stopShimmer()
+        binding?.downloadLoadingBytes?.stopShimmer()
         activity?.detachBackPressedCallback("Downloads")
         super.onDestroyView()
     }

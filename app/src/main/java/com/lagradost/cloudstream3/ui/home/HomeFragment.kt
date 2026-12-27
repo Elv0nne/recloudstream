@@ -615,6 +615,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
     }
 
     override fun onDestroyView() {
+        binding?.homeLoadingShimmer?.stopShimmer()
         lastTvRailFocusTarget = null
         (activity as? ComponentActivity)?.detachBackPressedCallback("HomeFragment_BackPress")
         bottomSheetDialog?.ownHide()

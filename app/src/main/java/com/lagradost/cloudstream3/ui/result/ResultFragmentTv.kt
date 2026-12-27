@@ -74,6 +74,7 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
     private lateinit var viewModel: ResultViewModel2
 
     override fun onDestroyView() {
+        binding?.resultLoading?.stopShimmer()
         updateUIEvent -= ::updateUI
         activity?.detachBackPressedCallback(this@ResultFragmentTv.toString())
         super.onDestroyView()

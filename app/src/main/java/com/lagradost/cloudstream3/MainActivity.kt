@@ -870,6 +870,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
     }
 
     private fun hidePreviewPopupDialog() {
+        bottomPreviewBinding?.resultviewPreviewLoadingShimmer?.stopShimmer()
         bottomPreviewPopup.dismissSafe(this)
         lastPopupJob?.cancel()
         lastPopupJob = null

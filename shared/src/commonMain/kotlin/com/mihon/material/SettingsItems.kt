@@ -28,6 +28,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +41,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.tooling.preview.PreviewLightDark
@@ -55,6 +61,8 @@ import com.mihon.common.preference.toggle
 import com.mihon.presentation.secondaryItemAlpha
 import com.mihon.presentation.settings.collectAsState
 import com.mihon.presentation.settings.widget.PrefsHorizontalPadding
+import kotlin.math.abs
+import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
@@ -176,7 +184,7 @@ fun SliderItem(
     valueRange: IntProgression,
     label: String,
     onChange: (Int) -> Unit,
-    steps: Int = with(valueRange) { (last - first) - 1 },
+    steps: Int = defaultSliderSteps(valueRange),
     valueString: String = value.toString(),
     labelStyle: TextStyle = MaterialTheme.typography.bodyMedium,
     pillColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -205,15 +213,94 @@ fun BaseSliderItem(
     onChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
-    steps: Int = with(valueRange) { (last - first) - 1 },
+    steps: Int = defaultSliderSteps(valueRange),
     valueString: String = value.toString(),
     titleStyle: TextStyle = MaterialTheme.typography.titleLarge,
     subtitleStyle: TextStyle = MaterialTheme.typography.bodySmall,
     pillColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
     icon: Painter? = null,
+    onValueChangeFinished: (() -> Unit)? = null,
 ) {
     var hasFocus by remember { mutableStateOf(false) }
+    var isDragging by remember { mutableStateOf(false) }
+    var pendingCommit by remember { mutableStateOf<Int?>(null) }
+    var localValue by remember { mutableIntStateOf(value.coerceIn(valueRange.first, valueRange.last)) }
     val haptic = LocalHapticFeedback.current
+
+    LaunchedEffect(value, valueRange) {
+        val clamped = value.coerceIn(valueRange.first, valueRange.last)
+        when {
+            isDragging -> Unit
+            pendingCommit != null -> {
+                if (clamped == pendingCommit) {
+                    pendingCommit = null
+                    localValue = clamped
+                }
+            }
+            else -> localValue = clamped
+        }
+    }
+
+    LaunchedEffect(pendingCommit) {
+        if (pendingCommit != null) {
+            delay(300L)
+            pendingCommit = null
+            if (!isDragging) {
+                localValue = value.coerceIn(valueRange.first, valueRange.last)
+            }
+        }
+    }
+
+    val dpadStep = remember(valueRange, steps) {
+        val span = valueRange.last - valueRange.first
+        val rangeStep = abs(valueRange.step)
+        when {
+            span <= 0 -> 1
+            rangeStep > 1 -> rangeStep
+            steps in 1 until span -> (span / (steps + 1)).coerceAtLeast(1)
+            else -> 1
+        }
+    }
+
+    val stepForward = {
+        isDragging = false
+        val base = localValue.coerceIn(valueRange.first, valueRange.last)
+        val next = if (dpadStep > 1) {
+            val offset = base - valueRange.first
+            valueRange.first + ((offset / dpadStep) + 1) * dpadStep
+        } else {
+            base + 1
+        }.coerceIn(valueRange.first, valueRange.last)
+        if (next != localValue) {
+            localValue = next
+            pendingCommit = next
+            onChange(next)
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
+
+    val stepBackward = {
+        isDragging = false
+        val base = localValue.coerceIn(valueRange.first, valueRange.last)
+        val prev = if (dpadStep > 1) {
+            val offset = base - valueRange.first
+            val prevIndex = if (offset % dpadStep == 0) (offset / dpadStep) - 1 else offset / dpadStep
+            valueRange.first + prevIndex * dpadStep
+        } else {
+            base - 1
+        }.coerceIn(valueRange.first, valueRange.last)
+        if (prev != localValue) {
+            localValue = prev
+            pendingCommit = prev
+            onChange(prev)
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
+
+    val displayValue = remember(localValue, value, valueString) {
+        if (valueString == value.toString()) localValue.toString() else valueString
+    }
+
     Column(
         modifier = Modifier.whiteOutline(hasFocus)
             .fillMaxWidth()
@@ -249,20 +336,47 @@ fun BaseSliderItem(
                 }
             }
             Pill(
-                text = valueString,
+                text = displayValue,
                 style = MaterialTheme.typography.bodyMedium,
                 color = pillColor,
             )
         }
         Slider(
-            modifier = Modifier.onFocusChanged { newFocus ->
-                hasFocus = newFocus.hasFocus
+            modifier = Modifier
+                .onFocusChanged { newFocus ->
+                    hasFocus = newFocus.hasFocus
+                }
+                .onPreviewKeyEvent { keyEvent ->
+                    if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (keyEvent.key) {
+                        Key.DirectionLeft, Key.Minus -> {
+                            stepBackward()
+                            true
+                        }
+                        Key.DirectionRight, Key.Plus -> {
+                            stepForward()
+                            true
+                        }
+                        else -> false
+                    }
+                },
+            value = localValue,
+            onValueChange = { newValue ->
+                isDragging = true
+                val clamped = newValue.coerceIn(valueRange.first, valueRange.last)
+                if (clamped != localValue) {
+                    localValue = clamped
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
             },
-            value = value,
-            onValueChange = f@{
-                if (it == value) return@f
-                onChange(it)
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onValueChangeFinished = {
+                val committed = localValue
+                isDragging = false
+                if (committed != value) {
+                    pendingCommit = committed
+                    onChange(committed)
+                }
+                onValueChangeFinished?.invoke()
             },
             valueRange = valueRange,
             steps = steps,

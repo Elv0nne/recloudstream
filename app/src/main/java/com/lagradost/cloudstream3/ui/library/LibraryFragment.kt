@@ -103,6 +103,7 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
     private var loadingHandler: Handler? = null
 
     override fun onDestroyView() {
+        binding?.libraryLoadingShimmer?.stopShimmer()
         loadingHandler?.removeCallbacksAndMessages(null)
         loadingHandler = null
         tabLayoutMediator?.detach()

@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.painter.Painter
 import com.lagradost.cloudstream4.generated.resources.Res
 import com.lagradost.cloudstream4.generated.resources.none
 import com.mihon.common.preference.PreferenceData
+import com.mihon.material.defaultSliderSteps
 import org.jetbrains.compose.resources.stringResource
 
 sealed class Preference {
@@ -67,7 +68,7 @@ sealed class Preference {
             override val subtitle: String? = null,
             val valueString: String? = null,
             val valueRange: IntProgression = 0..1,
-            @IntRange(from = 0) val steps: Int = with(valueRange) { (last - first) - 1 },
+            @IntRange(from = 0) val steps: Int = defaultSliderSteps(valueRange),
             override val enabled: Boolean = true,
             override val onValueChanged: suspend (value: Int) -> Boolean = { true },
             override val icon: Painter? = null

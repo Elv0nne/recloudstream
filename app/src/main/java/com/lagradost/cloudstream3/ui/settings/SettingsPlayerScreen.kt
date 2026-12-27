@@ -284,7 +284,7 @@ object SettingsPlayerScreen : SearchableSettings {
                         title = stringResource(R.string.double_tap_to_seek_amount_settings),
                         icon = painterResource(R.drawable.go_forward_30),
                         valueRange = 5..60,
-                        //steps = 10,
+                        steps = 10,
                     ),
                 )
             ),
@@ -298,7 +298,7 @@ object SettingsPlayerScreen : SearchableSettings {
                         subtitle = stringResource(R.string.android_tv_interface_on_seek_settings_summary),
                         icon = painterResource(R.drawable.go_forward_30),
                         valueRange = 5..60,
-                        //steps = 10,
+                        steps = 10,
                     ),
                     Preference.PreferenceItem.SliderPreference(
                         preference = settings.player.tvSeekOffTime,
@@ -306,7 +306,7 @@ object SettingsPlayerScreen : SearchableSettings {
                         subtitle = stringResource(R.string.android_tv_interface_off_seek_settings_summary),
                         icon = painterResource(R.drawable.go_forward_30),
                         valueRange = 5..60,
-                        //steps = 10,
+                        steps = 10,
                     ),
                 )
             ),
