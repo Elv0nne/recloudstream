@@ -17,6 +17,7 @@ import android.widget.ListView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.SearchView
+import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.fragment.app.activityViewModels
 import androidx.preference.PreferenceManager
@@ -248,8 +249,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             searchRoot.findViewById<TextView>(androidx.appcompat.R.id.search_src_text)?.tag =
                 "tv_no_focus_tag"
             searchAutofitResults.setRecycledViewPool(SearchAdapter.sharedPool)
+            searchAutofitResults.itemAnimator = null
             searchAutofitResults.adapter = adapter
-            searchLoadingBar.alpha = 0f
+            searchLoadingBar.isInvisible = true
         }
 
         binding.voiceSearch.setOnClickListener { searchView ->
@@ -477,18 +479,18 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                         }
                     }
                     searchExitIcon?.alpha = 1f
-                    binding.searchLoadingBar.alpha = 0f
+                    binding.searchLoadingBar.isInvisible = true
                 }
 
                 is Resource.Failure -> {
                     // Toast.makeText(activity, "Server error", Toast.LENGTH_LONG).show()
                     searchExitIcon?.alpha = 1f
-                    binding.searchLoadingBar.alpha = 0f
+                    binding.searchLoadingBar.isInvisible = true
                 }
 
                 is Resource.Loading -> {
                     searchExitIcon?.alpha = 0f
-                    binding.searchLoadingBar.alpha = 1f
+                    binding.searchLoadingBar.isInvisible = false
                 }
             }
         }
@@ -642,11 +644,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             searchSuggestionsRecycler.layoutManager = LinearLayoutManager(context)
 
             searchMasterRecycler.setRecycledViewPool(ParentItemAdapter.sharedPool)
-            if (isLayout(TV)) {
-                searchMasterRecycler.itemAnimator = null
-                searchHistoryRecycler.itemAnimator = null
-                searchSuggestionsRecycler.itemAnimator = null
-            }
+            searchMasterRecycler.itemAnimator = null
+            searchHistoryRecycler.itemAnimator = null
+            searchSuggestionsRecycler.itemAnimator = null
             searchMasterRecycler.adapter = masterAdapter
             //searchMasterRecycler.setLinearListLayout(isHorizontal = false, nextRight = FOCUS_SELF)
 

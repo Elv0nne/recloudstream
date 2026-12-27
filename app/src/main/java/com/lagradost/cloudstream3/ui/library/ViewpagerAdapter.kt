@@ -81,9 +81,7 @@ class ViewpagerAdapter(
             spanCount = binding.root.context.getSpanCount()
             if (adapter == null) { //  || rebind
                 setRecycledViewPool(SearchAdapter.sharedPool)
-                if (isLayout(TV)) {
-                    itemAnimator = null
-                }
+                itemAnimator = null
                 // Only add the items after it has been attached since the items rely on ItemWidth
                 // Which is only determined after the recyclerview is attached.
                 // If this fails then item height becomes 0 when there is only one item

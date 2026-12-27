@@ -217,6 +217,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             // Span settings
             binding.homeExpandedRecycler.spanCount = context.getSpanCount(item.isHorizontalImages)
             binding.homeExpandedRecycler.setRecycledViewPool(SearchAdapter.sharedPool)
+            binding.homeExpandedRecycler.itemAnimator = null
             binding.homeExpandedRecycler.adapter =
                 SearchAdapter(binding.homeExpandedRecycler,item.isHorizontalImages) { callback ->
                     handleSearchClickCallback(callback)

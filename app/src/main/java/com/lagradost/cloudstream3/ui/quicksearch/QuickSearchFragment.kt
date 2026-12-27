@@ -10,6 +10,7 @@ import android.view.WindowManager
 import android.widget.ImageView
 import androidx.appcompat.widget.SearchView
 import androidx.core.view.isGone
+import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.lifecycle.ViewModelProvider
 import androidx.recyclerview.widget.GridLayoutManager
@@ -148,6 +149,7 @@ class QuickSearchFragment : BaseFragment<QuickSearchBinding>(
         if (isSingleProvider && firstProvider != null) {
             binding.quickSearchAutofitResults.apply {
                 setRecycledViewPool(SearchAdapter.sharedPool)
+                itemAnimator = null
                 adapter = SearchAdapter(
                     this,
                 ) { callback ->
@@ -185,6 +187,7 @@ class QuickSearchFragment : BaseFragment<QuickSearchBinding>(
             }
         } else {
             binding.quickSearchMasterRecycler.setRecycledViewPool(ParentItemAdapter.sharedPool)
+            binding.quickSearchMasterRecycler.itemAnimator = null
             binding.quickSearchMasterRecycler.adapter =
                 ParentItemAdapter(
                     id = "quickSearchMasterRecycler".hashCode(),
@@ -263,7 +266,7 @@ class QuickSearchFragment : BaseFragment<QuickSearchBinding>(
                 return true
             }
         })
-        binding.quickSearchLoadingBar.alpha = 0f
+        binding.quickSearchLoadingBar.isInvisible = true
         observe(searchViewModel.searchResponse) {
             when (it) {
                 is Resource.Success -> {
@@ -276,18 +279,18 @@ class QuickSearchFragment : BaseFragment<QuickSearchBinding>(
                         adapter?.hasNext = data.hasNext
                     }
                     searchExitIcon?.alpha = 1f
-                    binding.quickSearchLoadingBar.alpha = 0f
+                    binding.quickSearchLoadingBar.isInvisible = true
                 }
 
                 is Resource.Failure -> {
                     // Toast.makeText(activity, "Server error", Toast.LENGTH_LONG).show()
                     searchExitIcon?.alpha = 1f
-                    binding.quickSearchLoadingBar.alpha = 0f
+                    binding.quickSearchLoadingBar.isInvisible = true
                 }
 
                 is Resource.Loading -> {
                     searchExitIcon?.alpha = 0f
-                    binding.quickSearchLoadingBar.alpha = 1f
+                    binding.quickSearchLoadingBar.isInvisible = false
                 }
             }
         }

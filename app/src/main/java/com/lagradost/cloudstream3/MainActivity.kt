@@ -10,6 +10,7 @@ import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Rect
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.util.Log
 import android.view.Gravity
@@ -756,15 +757,15 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
     private var lastNavTime = 0L
     private fun onNavDestinationSelected(item: MenuItem, navController: NavController): Boolean {
-        val currentTime = System.currentTimeMillis()
-        // safeDebounce: Check if a previous tap happened within the last 400ms
-        if (currentTime - lastNavTime < 400) return false
-        lastNavTime = currentTime
-
         val destinationId = item.itemId
 
-        // Check if we are already at the selected destination
+        // Check if we are already at the selected destination before updating debounce timer
         if (navController.currentDestination?.id == destinationId) return false
+
+        val currentTime = SystemClock.elapsedRealtime()
+        // safeDebounce: prevent accidental double-tap navigation without making tab switching feel sluggish
+        if (currentTime - lastNavTime < 150L) return false
+        lastNavTime = currentTime
 
         // Make all nav buttons focus on this specific view when nextFocusRightId
         val targetView = when (destinationId) {

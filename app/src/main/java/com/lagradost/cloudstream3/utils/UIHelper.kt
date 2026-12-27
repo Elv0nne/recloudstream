@@ -48,6 +48,7 @@ import androidx.core.graphics.alpha
 import androidx.core.graphics.blue
 import androidx.core.graphics.green
 import androidx.core.graphics.red
+import androidx.core.view.isVisible
 import androidx.core.view.marginBottom
 import androidx.core.view.marginLeft
 import androidx.core.view.marginRight
@@ -111,28 +112,43 @@ object UIHelper {
         @AttrRes textColor: Int? = R.attr.white,
     ) {
         if (view == null) return
-        view.removeAllViews()
         val context = view.context ?: return
         val maxTags = tags.take(10) // Limited because they are too much
+        val resolvedTextColor = textColor?.let { context.colorFromAttribute(it) }
 
-        maxTags.forEach { tag ->
-            val chip = Chip(context)
-            val chipDrawable = ChipDrawable.createFromAttributes(
-                context,
-                null,
-                0,
-                style
-            )
-            chip.setChipDrawable(chipDrawable)
-            chip.text = tag
-            chip.isChecked = false
-            chip.isCheckable = false
-            chip.isFocusable = false
-            chip.isClickable = false
-            textColor?.let {
-                chip.setTextColor(context.colorFromAttribute(it))
-            }
-            view.addView(chip)
+        val canReuse = view.childCount > 0 && (0 until view.childCount).all { idx ->
+            val child = view.getChildAt(idx)
+            child is Chip && child.tag == style
+        }
+        if (!canReuse && view.childCount > 0) {
+            view.removeAllViews()
+        }
+
+        maxTags.forEachIndexed { index, tag ->
+            val chip = (if (index < view.childCount) view.getChildAt(index) as? Chip else null)
+                ?: Chip(context).apply {
+                    val chipDrawable = ChipDrawable.createFromAttributes(
+                        context,
+                        null,
+                        0,
+                        style
+                    )
+                    setChipDrawable(chipDrawable)
+                    this.tag = style
+                    isChecked = false
+                    isCheckable = false
+                    isFocusable = false
+                    isClickable = false
+                    view.addView(this)
+                }
+            if (chip.text != tag) chip.text = tag
+            resolvedTextColor?.let { chip.setTextColor(it) }
+            if (!chip.isVisible) chip.isVisible = true
+        }
+
+        for (index in maxTags.size until view.childCount) {
+            val extra = view.getChildAt(index)
+            if (extra.isVisible) extra.isVisible = false
         }
     }
 

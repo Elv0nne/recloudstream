@@ -94,6 +94,7 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
                 is Resource.Success -> {
                     (binding.downloadList.adapter as? DownloadAdapter)?.submitList(cards.value)
                     binding.textNoDownloads.isVisible = cards.value.isEmpty()
+                    binding.downloadLoading.stopShimmer()
                     binding.downloadLoading.isVisible = false
                     binding.downloadList.isVisible = true
                 }
@@ -101,10 +102,12 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
                 is Resource.Loading -> {
                     binding.downloadList.isVisible = false
                     binding.downloadLoading.isVisible = true
+                    binding.downloadLoading.startShimmer()
                 }
 
                 is Resource.Failure -> {
                     binding.downloadList.isVisible = true
+                    binding.downloadLoading.stopShimmer()
                     binding.downloadLoading.isVisible = false
                 }
             }
@@ -223,6 +226,7 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
         binding.downloadList.apply {
             setHasFixedSize(true)
             setItemViewCacheSize(20)
+            itemAnimator = null
             this.adapter = adapter
             setLinearListLayout(
                 isHorizontal = false,

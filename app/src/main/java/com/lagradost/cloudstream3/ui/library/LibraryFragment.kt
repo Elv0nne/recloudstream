@@ -55,7 +55,6 @@ import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
 import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.abs
 
 const val LIBRARY_FOLDER = "library_folder"
@@ -365,7 +364,7 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
 
                         (viewpager.adapter as? ViewpagerAdapter)?.submitList(pages.map {
                             it.copy(
-                                items = CopyOnWriteArrayList(it.items)
+                                items = ArrayList(it.items)
                             )
                         })
                         //fix focus on the viewpager itself

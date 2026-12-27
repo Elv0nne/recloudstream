@@ -91,6 +91,7 @@ fun BasePreferenceWidget(
 
 @Composable
 internal fun Modifier.highlightBackground(highlighted: Boolean): Modifier {
+    if (!highlighted) return this
     var highlightFlag by remember { mutableStateOf(false) }
     LaunchedEffect(highlighted) {
         if (highlighted) {

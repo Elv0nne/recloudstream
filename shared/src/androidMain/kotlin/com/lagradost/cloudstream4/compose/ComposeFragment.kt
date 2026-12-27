@@ -48,7 +48,8 @@ fun CloudStreamThemeAppSettings(content: @Composable () -> Unit) {
 
         CompositionLocalProvider(
             LocalBackPress provides backDispatcher::onBackPressed,
-            DeviceLayout.LocalLayout provides layoutFlag
+            DeviceLayout.LocalLayout provides layoutFlag,
+            LocalFocusOutlineDefault provides (layoutFlag and (TV or EMULATOR)),
         ) {
             content()
         }

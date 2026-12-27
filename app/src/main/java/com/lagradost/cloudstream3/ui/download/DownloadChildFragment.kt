@@ -161,6 +161,7 @@ class DownloadChildFragment : BaseFragment<FragmentChildDownloadsBinding>(
         binding.downloadChildList.apply {
             setHasFixedSize(true)
             setItemViewCacheSize(20)
+            itemAnimator = null
             this.adapter = adapter
             setLinearListLayout(
                 isHorizontal = false,
