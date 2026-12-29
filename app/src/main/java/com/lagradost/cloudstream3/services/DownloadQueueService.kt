@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+import android.os.Build
 import android.os.Build.VERSION.SDK_INT
 import android.os.IBinder
 import android.util.Log
@@ -32,6 +33,7 @@ import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.KEY_RESU
 import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.downloadEvent
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -106,8 +108,11 @@ class DownloadQueueService : Service() {
     }
 
 
+    private var queueJob: Job? = null
+
     private fun updateNotification(context: Context, downloads: Int, queued: Int) {
-        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+        if (SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
             != PackageManager.PERMISSION_GRANTED
         ) return
 
@@ -164,7 +169,7 @@ class DownloadQueueService : Service() {
 
         downloadEvent += downloadEventListener
 
-        val queueJob = ioSafe {
+        val job = ioSafe {
             // Ensure this is up to date to prevent race conditions with MainActivity launches
             setLastError(context)
             // Early return, to prevent waiting for plugins in safe mode
@@ -223,13 +228,18 @@ class DownloadQueueService : Service() {
 
                     // Cant start multiple downloads at once. If this is rerun it may start too many downloads.
                     if (newDownloads > 0) {
-                        _downloadInstances.update { instances ->
-                            val downloadInstance = DownloadQueueManager.popQueue(context)
-                            if (downloadInstance != null) {
-                                downloadInstance.startDownload()
+                        val downloadInstance = DownloadQueueManager.popQueue(context)
+                        if (downloadInstance != null) {
+                            _downloadInstances.update { instances ->
                                 instances + downloadInstance
-                            } else {
-                                instances
+                            }
+                            try {
+                                downloadInstance.startDownload()
+                            } catch (t: Throwable) {
+                                _downloadInstances.update { instances ->
+                                    instances - downloadInstance
+                                }
+                                throw t
                             }
                         }
                     }
@@ -248,8 +258,9 @@ class DownloadQueueService : Service() {
         }
 
         // Stop self regardless of job outcome
-        queueJob.invokeOnCompletion { throwable ->
-            if (throwable != null) {
+        queueJob = job
+        job.invokeOnCompletion { throwable ->
+            if (throwable != null && throwable !is kotlinx.coroutines.CancellationException) {
                 logError(throwable)
             }
             safe {
@@ -262,6 +273,8 @@ class DownloadQueueService : Service() {
         Log.d(TAG, "Download queue service stopped.")
         downloadEvent -= downloadEventListener
         isRunning = false
+        queueJob?.cancel()
+        queueJob = null
         super.onDestroy()
     }
 

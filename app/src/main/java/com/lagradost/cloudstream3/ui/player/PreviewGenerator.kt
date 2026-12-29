@@ -12,6 +12,7 @@ import androidx.preference.PreferenceManager
 import com.lagradost.cloudstream3.CloudStreamApp
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.mvvm.logError
+import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
@@ -19,9 +20,11 @@ import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.M3u8Helper
 import com.lagradost.cloudstream3.utils.M3u8Helper2
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlin.math.absoluteValue
@@ -197,8 +200,8 @@ class PreviewGenerator : IPreviewGenerator {
             lastGenerator.release()
             lastGenerator = NoPreviewGenerator()
             currentGenerator.release()
-            // we assume that we set currentGenerator right after this, so currentGenerator != NoPreviewGenerator
         }
+        currentGenerator = NoPreviewGenerator()
     }
 
     fun load(link: ExtractorLink, keepCache: Boolean) {
@@ -244,6 +247,8 @@ private class NoPreviewGenerator : IPreviewGenerator {
 }
 
 private class M3u8PreviewGenerator(override var params: ImageParams) : IPreviewGenerator {
+    private val lock = Any()
+
     // generated images 1:1 to idx of hsl
     private var images: Array<Bitmap?> = arrayOf()
 
@@ -263,15 +268,18 @@ private class M3u8PreviewGenerator(override var params: ImageParams) : IPreviewG
     private var totalImages: Int = 0
 
     override fun hasPreview(): Boolean {
-        return totalImages > 0 && loadedImages >= minOf(totalImages, 4)
+        return synchronized(lock) {
+            totalImages > 0 && loadedImages >= minOf(totalImages, 4)
+        }
     }
 
     override fun getPreviewImage(fraction: Float): Bitmap? {
         var bestIdx = -1
         var bestDiff = Double.MAX_VALUE
-        synchronized(images) {
+        synchronized(lock) {
             // just find the best one in a for loop, we don't care about bin searching rn
-            for (i in images.indices) {
+            val limit = minOf(images.size, prefixSum.size)
+            for (i in 0 until limit) {
                 val diff = prefixSum[i].minus(fraction).absoluteValue
                 if (diff > bestDiff) {
                     break
@@ -283,19 +291,10 @@ private class M3u8PreviewGenerator(override var params: ImageParams) : IPreviewG
             }
             return images.getOrNull(bestIdx)
         }
-        /*
-        val targetIndex = prefixSum.binarySearch(target)
-        var ret = images[targetIndex]
-        if (ret != null) {
-            return ret
-        }
-        for (i in 0..images.size) {
-            ret = images.getOrNull(i+targetIndex) ?:
-        }*/
     }
 
     private fun clear() {
-        synchronized(images) {
+        synchronized(lock) {
             currentJob?.cancel()
             // for (i in images.indices) {
             //     images[i]?.recycle()
@@ -309,7 +308,6 @@ private class M3u8PreviewGenerator(override var params: ImageParams) : IPreviewG
 
     override fun release() {
         clear()
-        images = arrayOf()
     }
 
     override var durationMs: Long = 0L
@@ -321,86 +319,95 @@ private class M3u8PreviewGenerator(override var params: ImageParams) : IPreviewG
         currentJob = ioSafe {
             withContext(Dispatchers.IO) {
                 Log.i(TAG, "Loading with url = $url headers = $headers")
-                //tmpFile =
-                //    File.createTempFile("video", ".ts", context.cacheDir).apply {
-                //        deleteOnExit()
-                //    }
                 val retriever = MediaMetadataRetriever()
-                val hsl = M3u8Helper2.hslLazy(
-                    M3u8Helper.M3u8Stream(
-                        streamUrl = url,
-                        headers = headers
-                    ),
-                    selectBest = false,
-                    requireAudio = false,
-                )
+                try {
+                    val hsl = M3u8Helper2.hslLazy(
+                        M3u8Helper.M3u8Stream(
+                            streamUrl = url,
+                            headers = headers
+                        ),
+                        selectBest = false,
+                        requireAudio = false,
+                    )
 
-                // no support for encryption atm
-                if (hsl.isEncrypted) {
-                    Log.i(TAG, "m3u8 is encrypted")
-                    totalImages = 0
-                    return@withContext
-                }
+                    // no support for encryption atm
+                    if (hsl.isEncrypted) {
+                        Log.i(TAG, "m3u8 is encrypted")
+                        synchronized(lock) { totalImages = 0 }
+                        return@withContext
+                    }
 
-                // total duration of the entire m3u8 in seconds
-                val duration = hsl.allTsLinks.sumOf { it.time ?: 0.0 }
-                durationMs = (duration * 1000.0).toLong()
-                val durationInv = 1.0 / duration
+                    val count = hsl.allTsLinks.size
+                    // total duration of the entire m3u8 in seconds
+                    val duration = hsl.allTsLinks.sumOf { it.time ?: 0.0 }
+                    durationMs = (duration * 1000.0).toLong()
 
-                // if the total duration is less then 10s then something is very wrong or
-                // too short playback to matter
-                if (duration <= 10.0) {
-                    totalImages = 0
-                    return@withContext
-                }
+                    // if the total duration is less then 10s then something is very wrong or
+                    // too short playback to matter
+                    if (count <= 0 || duration <= 10.0) {
+                        synchronized(lock) { totalImages = 0 }
+                        return@withContext
+                    }
 
-                totalImages = hsl.allTsLinks.size
+                    val durationInv = 1.0 / duration
 
-                // we cant init directly as it is no guarantee of in order
-                prefixSum = Array(hsl.allTsLinks.size + 1) { 0.0 }
-                var runningSum = 0.0
-                for (i in hsl.allTsLinks.indices) {
-                    runningSum += (hsl.allTsLinks[i].time ?: 0.0)
-                    prefixSum[i + 1] = runningSum * durationInv
-                }
-                synchronized(images) {
-                    images = Array(hsl.size) { null }
-                    loadedImages = 0
-                }
+                    // we cant init directly as it is no guarantee of in order
+                    val newPrefixSum = Array(count + 1) { 0.0 }
+                    var runningSum = 0.0
+                    for (i in hsl.allTsLinks.indices) {
+                        runningSum += (hsl.allTsLinks[i].time ?: 0.0)
+                        newPrefixSum[i + 1] = runningSum * durationInv
+                    }
+                    synchronized(lock) {
+                        totalImages = count
+                        prefixSum = newPrefixSum
+                        images = Array(count) { null }
+                        loadedImages = 0
+                    }
 
-                val maxLod = ceil(log2(duration)).toInt().coerceIn(MIN_LOD, MAX_LOD)
-                val count = hsl.allTsLinks.size
-                for (l in 1..maxLod) {
-                    val items = (1 shl (l - 1))
-                    for (i in 0 until items) {
-                        val index = (count.div(1 shl l) + (i * count) / items).coerceIn(0, hsl.size)
-                        if (synchronized(images) { images[index] } != null) {
-                            continue
-                        }
-                        Log.i(TAG, "Generating preview for $index")
-
-                        val ts = hsl.allTsLinks[index]
-                        try {
-                            retriever.setDataSource(ts.url, hsl.headers)
-                            if (!isActive) {
-                                return@withContext
+                    val maxLod = ceil(log2(duration)).toInt().coerceIn(MIN_LOD, MAX_LOD)
+                    for (l in 1..maxLod) {
+                        val items = (1 shl (l - 1))
+                        for (i in 0 until items) {
+                            if (!isActive) return@withContext
+                            val index = (count.div(1 shl l) + (i * count) / items).coerceIn(0, count - 1)
+                            if (synchronized(lock) { images.getOrNull(index) } != null) {
+                                continue
                             }
-                            val img = retriever.image(0, params)
-                            if (!isActive) {
-                                return@withContext
+                            Log.i(TAG, "Generating preview for $index")
+
+                            val ts = hsl.allTsLinks[index]
+                            try {
+                                retriever.setDataSource(ts.url, hsl.headers)
+                                if (!isActive) {
+                                    return@withContext
+                                }
+                                val img = retriever.image(0, params)
+                                if (!isActive) {
+                                    return@withContext
+                                }
+                                if (img == null || img.width <= 1 || img.height <= 1) continue
+                                synchronized(lock) {
+                                    if (index < images.size) {
+                                        images[index] = img
+                                        loadedImages += 1
+                                    }
+                                }
+                            } catch (e: TimeoutCancellationException) {
+                                if (!isActive) throw e
+                                logError(e)
+                                continue
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (t: Throwable) {
+                                logError(t)
+                                continue
                             }
-                            if (img == null || img.width <= 1 || img.height <= 1) continue
-                            synchronized(images) {
-                                images[index] = img
-                                loadedImages += 1
-                            }
-                        } catch (t: Throwable) {
-                            logError(t)
-                            continue
                         }
                     }
+                } finally {
+                    safe { retriever.release() }
                 }
-
             }
         }
     }
@@ -441,7 +448,7 @@ private class Mp4PreviewGenerator(override var params: ImageParams) : IPreviewGe
                 val items = (1 shl (l - 1))
                 for (i in 0 until items) {
                     val idx = items - 1 + i
-                    if (idx > loadedImages) {
+                    if (idx >= images.size || idx > loadedImages) {
                         break
                     }
                     if (images[idx] == null) {
@@ -488,7 +495,7 @@ private class Mp4PreviewGenerator(override var params: ImageParams) : IPreviewGe
                 retriever.setDataSource(url, headers)
                 start(this, retriever)
             } finally {
-                retriever.release()
+                safe { retriever.release() }
             }
         }
     }
@@ -503,7 +510,7 @@ private class Mp4PreviewGenerator(override var params: ImageParams) : IPreviewGe
                 retriever.setDataSource(context, uri)
                 start(this, retriever)
             } finally {
-                retriever.release()
+                safe { retriever.release() }
             }
         }
     }

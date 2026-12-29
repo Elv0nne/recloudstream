@@ -1,33 +1,53 @@
 package com.mihon.common.preference
 
+import kotlinx.collections.immutable.PersistentMap
+import kotlinx.collections.immutable.toPersistentMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
 /**
  * Local-copy implementation of PreferenceStore mostly for test and preview purposes
  */
+@OptIn(ExperimentalAtomicApi::class)
 class InMemoryPreferenceStore(
     initialPreferences: Sequence<InMemoryPreference<*>> = sequenceOf(),
 ) : PreferenceStore {
 
-    private val preferences: MutableMap<String, PreferenceData<*>> =
-        initialPreferences.toList().associateByTo(mutableMapOf()) { it.key() }
+    private val preferences = AtomicReference<PersistentMap<String, InMemoryPreference<*>>>(
+        initialPreferences.toList().associateBy { it.key() }.toPersistentMap()
+    )
 
     @Suppress("UNCHECKED_CAST")
     private fun <T> getOrCreate(key: String, defaultValue: T): PreferenceData<T> {
-        val existing = preferences[key] as? InMemoryPreference<T>
-        if (existing != null && existing.defaultValue() == defaultValue) {
-            return existing
+        while (true) {
+            val current = preferences.load()
+            val existing = current[key] as? InMemoryPreference<T>
+            if (existing != null) {
+                return if (sameDefaultValue(existing.defaultValue(), defaultValue)) {
+                    existing
+                } else {
+                    InMemoryPreference(key, existing.rawState, defaultValue)
+                }
+            }
+            val created = InMemoryPreference(key, null, defaultValue)
+            if (preferences.compareAndSet(current, current.putting(key, created))) {
+                return created
+            }
         }
-        val initialData = existing?.takeIf { it.isSet() }?.get()
-        return InMemoryPreference(key, initialData, defaultValue).also {
-            preferences[key] = it
-        }
+    }
+
+    private fun sameDefaultValue(a: Any?, b: Any?): Boolean = when {
+        a is Float && b is Float -> a == b || (a.isNaN() && b.isNaN())
+        a is Double && b is Double -> a == b || (a.isNaN() && b.isNaN())
+        else -> a == b
     }
 
     override fun getString(key: String, defaultValue: String): PreferenceData<String> =
@@ -70,38 +90,41 @@ class InMemoryPreferenceStore(
     ): PreferenceData<Set<T>> = getOrCreate(key, defaultValue)
 
     override fun getAll(): Map<String, *> {
-        return preferences.toMap()
+        return preferences.load()
     }
 
-    class InMemoryPreference<T>(
+    class InMemoryPreference<T> internal constructor(
         private val key: String,
-        private var data: T?,
+        internal val rawState: MutableStateFlow<T?>,
         private val defaultValue: T,
     ) : PreferenceData<T> {
-        private val stateFlow = MutableStateFlow(data ?: defaultValue)
+        constructor(
+            key: String,
+            data: T?,
+            defaultValue: T,
+        ) : this(key, MutableStateFlow(data), defaultValue)
 
         override fun key(): String = key
 
-        override fun get(): T = data ?: defaultValue()
+        override fun get(): T = rawState.value ?: defaultValue()
 
-        override fun isSet(): Boolean = data != null
+        override fun isSet(): Boolean = rawState.value != null
 
         override fun delete() {
-            data = null
-            stateFlow.value = defaultValue
+            rawState.value = null
         }
 
         override fun defaultValue(): T = defaultValue
 
-        override fun changes(): Flow<T> = stateFlow.asStateFlow()
+        override fun changes(): Flow<T> =
+            rawState.map { it ?: defaultValue }.distinctUntilChanged()
 
         override fun stateIn(scope: CoroutineScope): StateFlow<T> {
             return changes().stateIn(scope, SharingStarted.Eagerly, get())
         }
 
         override fun set(value: T) {
-            data = value
-            stateFlow.value = value
+            rawState.value = value
         }
     }
 }

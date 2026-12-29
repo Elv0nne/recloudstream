@@ -23,14 +23,14 @@ open class ConsistentLiveData<T>(initValue : T? = null) : LiveData<T>(initValue)
     val postedValue : T? get() = super.getValue()
 
     public override fun postValue(value : T?) {
-        super.postValue(value)
         internalValue = value
+        super.postValue(value)
     }
 
     @MainThread
     public override fun setValue(value: T?) {
-        super.setValue(value)
         internalValue = value
+        super.setValue(value)
     }
 }
 

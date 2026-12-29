@@ -53,7 +53,7 @@ fun SquareColorPicker(
     onColorChangeFinished: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
-    var size by remember { mutableStateOf(IntSize.Zero) }
+    var componentSize by remember { mutableStateOf(IntSize.Zero) }
 
     val currentColor by rememberUpdatedState(color)
     val currentOnColorChange by rememberUpdatedState(onColorChange)
@@ -63,12 +63,13 @@ fun SquareColorPicker(
         Box(
             modifier = modifier
                 .size(ColorPickerDefaults.ComponentSize)
-                .onSizeChanged { size = it }
-                .pointerInput(Unit) {
+                .onSizeChanged { componentSize = it }
+                .pointerInput(interactionSource) {
                     awaitEachGesture {
                         val down = awaitFirstDown()
+                        if (size.width <= 0 || size.height <= 0) return@awaitEachGesture
 
-                        hsvColorForPosition(down.position, size).let { (s, v) ->
+                        squareHsvColorForPosition(down.position, size).let { (s, v) ->
                             currentOnColorChange(currentColor().copy(saturation = s, value = v))
                         }
 
@@ -80,7 +81,7 @@ fun SquareColorPicker(
 
                         var change = awaitTouchSlopOrCancellation(down.id) { change, _ ->
                             change.consume()
-                            hsvColorForPosition(change.position, size).let { (s, v) ->
+                            squareHsvColorForPosition(change.position, size).let { (s, v) ->
                                 currentOnColorChange(currentColor().copy(saturation = s, value = v))
                             }
                         }
@@ -88,7 +89,7 @@ fun SquareColorPicker(
                         // Continue dragging
                         while (change != null && change.pressed) {
                             change.consume()
-                            hsvColorForPosition(change.position, size).let { (s, v) ->
+                            squareHsvColorForPosition(change.position, size).let { (s, v) ->
                                 currentOnColorChange(currentColor().copy(saturation = s, value = v))
                             }
                             change = awaitDragOrCancellation(change.id)
@@ -123,8 +124,8 @@ fun SquareColorPicker(
         Box(
             modifier = Modifier.offset {
                 IntOffset(
-                    x = (currentColor().saturation * size.width).roundToInt(),
-                    y = (size.height - currentColor().value * size.height).roundToInt()
+                    x = (currentColor().saturation * componentSize.width).roundToInt(),
+                    y = (componentSize.height - currentColor().value * componentSize.height).roundToInt()
                 )
             }
         ) {
@@ -133,12 +134,15 @@ fun SquareColorPicker(
     }
 }
 
-private fun hsvColorForPosition(position: Offset, size: IntSize): Pair<Float, Float> {
+internal fun squareHsvColorForPosition(position: Offset, size: IntSize): Pair<Float, Float> {
+    if (size.width <= 0 || size.height <= 0 || !position.x.isFinite() || !position.y.isFinite()) {
+        return Pair(0f, 0f)
+    }
     val clampedX = position.x.coerceIn(0f, size.width.toFloat())
     val clampedY = position.y.coerceIn(0f, size.height.toFloat())
 
-    val saturation = clampedX / size.width
-    val value = 1f - (clampedY / size.height)
+    val saturation = (clampedX / size.width).coerceIn(0f, 1f)
+    val value = (1f - (clampedY / size.height)).coerceIn(0f, 1f)
 
     return Pair(saturation, value)
 }

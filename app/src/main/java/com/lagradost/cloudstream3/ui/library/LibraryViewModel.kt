@@ -15,6 +15,8 @@ import com.lagradost.cloudstream3.syncproviders.SyncAPI
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 
 enum class ListSorting(@StringRes val stringRes: Int) {
     Query(R.string.none),
@@ -47,6 +49,7 @@ class LibraryViewModel : ViewModel() {
     private val availableSyncApis
         get() = AccountManager.syncApis.filter { it.isAvailable }
 
+    @Volatile
     var currentSyncApi = availableSyncApis.let { allApis ->
         val lastSelection = getKey<String>("$currentAccount/$LAST_SYNC_API_KEY")
         availableSyncApis.firstOrNull { it.name == lastSelection } ?: allApis.firstOrNull()
@@ -59,14 +62,20 @@ class LibraryViewModel : ViewModel() {
     val availableApiNames: List<String>
         get() = availableSyncApis.map { it.name }
 
+    @Volatile
     var sortingMethods = emptyList<ListSorting>()
         private set
 
+    @Volatile
     var currentSortingMethod: ListSorting? = sortingMethods.firstOrNull()
         private set
 
+    private val reloadLock = Any()
+    private var reloadJob: Job? = null
+
     fun switchList(name: String) {
-        currentSyncApi = availableSyncApis[availableApiNames.indexOf(name)]
+        val target = availableSyncApis.firstOrNull { it.name == name } ?: return
+        currentSyncApi = target
         _currentApiName.postValue(currentSyncApi?.name)
         reloadPages(true)
     }
@@ -94,20 +103,23 @@ class LibraryViewModel : ViewModel() {
             currentSyncApi?.requireLibraryRefresh != true
         ) return
 
-        ioSafe {
-            currentSyncApi?.let { repo ->
+        val repo = currentSyncApi ?: return
+        synchronized(reloadLock) {
+            reloadJob?.cancel()
+            reloadJob = ioSafe {
                 _currentApiName.postValue(repo.name)
                 _pages.postValue(Resource.Loading())
                 val libraryResource = repo.library()
+                if (!isActive || currentSyncApi != repo) return@ioSafe
                 val err = libraryResource.exceptionOrNull()
                 if (err != null) {
                     _pages.postValue(throwAbleToResource(err))
-                    return@let
+                    return@ioSafe
                 }
                 val library = libraryResource.getOrNull()
                 if (library == null) {
                     _pages.postValue(Resource.Failure(false, "Unable to fetch library"))
-                    return@let
+                    return@ioSafe
                 }
 
                 sortingMethods = library.supportedListSorting.toList()
@@ -140,6 +152,10 @@ class LibraryViewModel : ViewModel() {
     }
 
     override fun onCleared() {
+        synchronized(reloadLock) {
+            reloadJob?.cancel()
+            reloadJob = null
+        }
         MainActivity.reloadLibraryEvent -= ::reloadPages
         super.onCleared()
     }

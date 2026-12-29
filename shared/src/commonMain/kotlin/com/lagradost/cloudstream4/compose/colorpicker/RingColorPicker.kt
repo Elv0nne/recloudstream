@@ -97,9 +97,10 @@ fun RingColorPicker(
     onColorChangeFinished: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
-    var radius by remember { mutableFloatStateOf(0f) }
-    var center by remember { mutableStateOf(Offset.Zero) }
+    var componentSize by remember { mutableStateOf(IntSize.Zero) }
     val strokeWidth = with(LocalDensity.current) { ringStrokeWidth.toPx() }
+    val radius = computeRingRadius(componentSize, strokeWidth)
+    val center = Offset(componentSize.width / 2f, componentSize.height / 2f)
 
     val currentOnHueChange by rememberUpdatedState(onHueChange)
     val currentOnColorChangeFinished by rememberUpdatedState(onColorChangeFinished)
@@ -108,21 +109,17 @@ fun RingColorPicker(
         modifier = modifier
             .size(ColorPickerDefaults.ComponentSize)
             .onSizeChanged {
-                radius = (it.width - strokeWidth) / 2f
-                center = Offset(it.width / 2f, it.height / 2f)
+                componentSize = it
             }
-            .pointerInput(Unit) {
+            .pointerInput(strokeWidth, interactionSource) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
+                    if (size.width <= 0 || size.height <= 0) return@awaitEachGesture
                     val downPosition = down.position
-                    val center = size.center.toOffset()
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    val ringRadius = computeRingRadius(size, strokeWidth)
 
-                    val distanceSquared = (downPosition - center).getDistanceSquared()
-                    val halfStroke = strokeWidth / 2f
-                    val innerRadiusSquared = (radius - halfStroke) * (radius - halfStroke)
-                    val outerRadiusSquared = (radius + halfStroke) * (radius + halfStroke)
-
-                    if (distanceSquared !in innerRadiusSquared..outerRadiusSquared) return@awaitEachGesture
+                    if (!isTouchInRing(downPosition, center, ringRadius, strokeWidth)) return@awaitEachGesture
 
                     // Handle initial tap
                     currentOnHueChange(hueForPosition(downPosition, center))
@@ -162,11 +159,14 @@ fun RingColorPicker(
                 )
 
                 onDrawBehind {
-                    drawCircle(
-                        brush = brush,
-                        radius = size.minDimension / 2 - strokeWidth / 2f,
-                        style = Stroke(strokeWidth)
-                    )
+                    val safeStroke = if (strokeWidth.isFinite()) strokeWidth.coerceAtLeast(0f) else 0f
+                    if (size.minDimension > 0f && safeStroke > 0f) {
+                        drawCircle(
+                            brush = brush,
+                            radius = (size.minDimension / 2f - safeStroke / 2f).coerceAtLeast(0f),
+                            style = Stroke(safeStroke)
+                        )
+                    }
                 }
             }
             .progressSemantics(
@@ -177,7 +177,9 @@ fun RingColorPicker(
     ) {
         Box(
             modifier = Modifier.offset {
-                val rad = hue() * DEG_TO_RAD
+                val rawHue = hue()
+                val safeHue = if (rawHue.isFinite()) rawHue else 0f
+                val rad = safeHue * DEG_TO_RAD
                 val x = center.x + radius * cos(rad)
                 val y = center.y + radius * sin(rad)
 
@@ -187,6 +189,32 @@ fun RingColorPicker(
             thumb()
         }
     }
+}
+
+internal fun computeRingRadius(size: IntSize, strokeWidth: Float): Float {
+    if (size.width <= 0 || size.height <= 0 || !strokeWidth.isFinite()) return 0f
+    val safeStroke = strokeWidth.coerceAtLeast(0f)
+    return ((minOf(size.width, size.height) - safeStroke) / 2f).coerceAtLeast(0f)
+}
+
+internal fun isTouchInRing(
+    position: Offset,
+    center: Offset,
+    radius: Float,
+    strokeWidth: Float,
+): Boolean {
+    if (!position.x.isFinite() || !position.y.isFinite() ||
+        !center.x.isFinite() || !center.y.isFinite() ||
+        !radius.isFinite() || !strokeWidth.isFinite()
+    ) {
+        return false
+    }
+    val safeRadius = radius.coerceAtLeast(0f)
+    val halfStroke = (strokeWidth / 2f).coerceAtLeast(0f)
+    val innerRadius = (safeRadius - halfStroke).coerceAtLeast(0f)
+    val outerRadius = safeRadius + halfStroke
+    val distanceSquared = (position - center).getDistanceSquared()
+    return distanceSquared in (innerRadius * innerRadius)..(outerRadius * outerRadius)
 }
 
 private fun hueForPosition(position: Offset, center: Offset): Float {

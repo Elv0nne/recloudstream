@@ -35,6 +35,10 @@ object Coroutines {
         return withContext(workerDispatcher) {
             try {
                 work(value)
+            } catch (e: TimeoutCancellationException) {
+                if (!isActive) throw e
+                logError(e)
+                null
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

@@ -1,7 +1,9 @@
 package com.lagradost.cloudstream3.utils
 
 import com.lagradost.cloudstream3.mvvm.logError
-import kotlin.math.pow
+
+private const val HUNTER_ALPHABET =
+    "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ+/"
 
 // author: https://github.com/daarkdemon
 class JsHunter(private val hunterJS: String) {
@@ -30,6 +32,7 @@ class JsHunter(private val hunterJS: String) {
                 val n = match.groupValues[2]
                 val t = match.groupValues[3].toInt()
                 val e = match.groupValues[4].toInt()
+                if (e <= 0 || e >= n.length || e > HUNTER_ALPHABET.length) return null
                 return hunter(h, n, t, e)
             }
         } catch (e: Exception) {
@@ -39,42 +42,41 @@ class JsHunter(private val hunterJS: String) {
     }
 
     private fun duf(d: String, e: Int, f: Int = 10): Int {
-        val str = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ+/"
-        val g = str.toList()
-        val h = g.take(e)
-        val i = g.take(f)
-        val dList = d.reversed().toList()
-        var j = 0.0
-        for ((c, b) in dList.withIndex()) {
-            if (b in h) {
-                j += h.indexOf(b) * e.toDouble().pow(c)
+        if (e <= 0 || e > HUNTER_ALPHABET.length || f <= 0) return 0
+        var j = 0L
+        var multiplier = 1L
+        for (idxPos in d.length - 1 downTo 0) {
+            val digit = HUNTER_ALPHABET.indexOf(d[idxPos])
+            if (digit in 0 until e) {
+                j += digit * multiplier
             }
+            multiplier *= e
         }
-        var k = ""
-        while (j > 0) {
-            k = i[(j % f).toInt()] + k
-            j = (j - j % f) / f
-        }
-        return k.toIntOrNull() ?: 0
+        return j.toInt()
     }
 
     private fun hunter(h: String, n: String, t: Int, e: Int): String {
-        var result = ""
+        val delimiter = n[e]
+        val charToDigit = HashMap<Char, Char>(e)
+        for (j in 0 until e) {
+            charToDigit[n[j]] = HUNTER_ALPHABET[j]
+        }
+        val result = StringBuilder()
         var i = 0
         while (i < h.length) {
-            var j = 0
-            var s = ""
-            while (h[i] != n[e]) {
-                s += h[i]
+            val s = StringBuilder()
+            while (i < h.length && h[i] != delimiter) {
+                val ch = h[i]
+                s.append(charToDigit[ch] ?: ch)
                 i++
             }
-            while (j < n.length) {
-                s = s.replace(n[j], j.digitToChar())
-                j++
+            if (i < h.length && h[i] == delimiter) {
+                if (s.isNotEmpty()) {
+                    result.append((duf(s.toString(), e) - t).toChar())
+                }
+                i++
             }
-            result += (duf(s, e) - t).toChar()
-            i++
         }
-        return result
+        return result.toString()
     }
 }

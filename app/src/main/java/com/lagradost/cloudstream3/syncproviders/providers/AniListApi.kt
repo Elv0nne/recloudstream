@@ -80,7 +80,7 @@ class AniListApi : SyncAPI() {
     }
 
     override fun urlToId(url: String): String? =
-        url.removePrefix("$mainUrl/anime/").removeSuffix("/")
+        Regex("""/anime/(\d+)""").find(url)?.groupValues?.getOrNull(1)
 
     private fun getUrlFromId(id: Int): String {
         return "$mainUrl/anime/$id"
@@ -88,9 +88,9 @@ class AniListApi : SyncAPI() {
 
     override suspend fun search(auth: AuthData?, query: String): List<SyncAPI.SyncSearchResult>? {
         val data = searchShows(query) ?: return null
-        return data.data?.page?.media?.map {
+        return data.data?.page?.media?.mapNotNull {
             SyncAPI.SyncSearchResult(
-                it.title.romaji ?: return null,
+                it.title.romaji ?: return@mapNotNull null,
                 this.name,
                 it.id.toString(),
                 getUrlFromId(it.id),
@@ -100,7 +100,7 @@ class AniListApi : SyncAPI() {
     }
 
     override suspend fun load(auth: AuthData?, id: String): SyncAPI.SyncResult? {
-        val internalId = (Regex("anilist\\.co/anime/(\\d*)").find(id)?.groupValues?.getOrNull(1)
+        val internalId = (Regex("anilist\\.co/anime/(\\d+)").find(id)?.groupValues?.getOrNull(1)
             ?: id).toIntOrNull() ?: throw ErrorLoadingException("Invalid internalId")
         val season = getSeason(internalId).data.media
         return SyncAPI.SyncResult(
@@ -134,7 +134,7 @@ class AniListApi : SyncAPI() {
                         Actor(
                             name = staff.name?.userPreferred ?: staff.name?.full
                             ?: staff.name?.native
-                            ?: return@mapNotNull null,
+                            ?: return@firstNotNullOfOrNull null,
                             image = staff.image?.large ?: staff.image?.medium
                         )
                     }
@@ -270,7 +270,7 @@ class AniListApi : SyncAPI() {
                     // headers = mapOf(),
                     data = data, // (if (vars == null) mapOf("query" to q) else mapOf("query" to q, "variables" to vars))
                     timeout = 5000 // REASONABLE TIMEOUT
-                ).text.replace("\\", "")
+                ).text
                 return parseJson<GetSearchRoot>(res)
             } catch (e: Exception) {
                 logError(e)
@@ -639,18 +639,18 @@ class AniListApi : SyncAPI() {
     )
 
     private suspend fun getAniListAnimeListSmart(auth: AuthData): Array<Lists>? {
-        return if (requireLibraryRefresh) {
-            val list = getFullAniListList(auth)?.data?.mediaListCollection?.lists?.toTypedArray()
-            if (list != null) {
-                setKey(ANILIST_CACHED_LIST, auth.user.id.toString(), list)
-            }
-            list
-        } else {
-            getKey<Array<Lists>>(
+        if (!requireLibraryRefresh) {
+            val cached = getKey<Array<Lists>>(
                 ANILIST_CACHED_LIST,
                 auth.user.id.toString()
             ) as? Array<Lists>
+            if (cached != null) return cached
         }
+        val list = getFullAniListList(auth)?.data?.mediaListCollection?.lists?.toTypedArray()
+        if (list != null) {
+            setKey(ANILIST_CACHED_LIST, auth.user.id.toString(), list)
+        }
+        return list
     }
 
     override suspend fun library(auth: AuthData?): SyncAPI.LibraryMetadata? {

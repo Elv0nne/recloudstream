@@ -6,6 +6,10 @@ import com.lagradost.cloudstream3.subtitles.AbstractSubtitleEntities.SubtitleEnt
 import com.lagradost.cloudstream3.subtitles.AbstractSubtitleEntities.SubtitleSearch
 import com.lagradost.cloudstream3.subtitles.SubtitleResource
 import com.lagradost.cloudstream3.utils.Coroutines.atomicListOf
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 
 /** Stateless safe abstraction of SubtitleAPI */
 class SubtitleRepo(override val api: SubtitleAPI) : AuthRepo(api) {
@@ -31,8 +35,21 @@ class SubtitleRepo(override val api: SubtitleAPI) : AuthRepo(api) {
         const val CACHE_SIZE = 20
     }
 
+    private suspend inline fun <R> runCatchingCancellable(block: () -> R): Result<R> {
+        return try {
+            Result.success(block())
+        } catch (e: TimeoutCancellationException) {
+            if (!currentCoroutineContext().isActive) throw e
+            Result.failure(e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
+    }
+
     @WorkerThread
-    suspend fun resource(data: SubtitleEntity): Result<SubtitleResource> = runCatching {
+    suspend fun resource(data: SubtitleEntity): Result<SubtitleResource> = runCatchingCancellable {
         val cached = resourceCache.withLock {
             var found: SubtitleResource? = null
             for (item in resourceCache) {
@@ -44,12 +61,12 @@ class SubtitleRepo(override val api: SubtitleAPI) : AuthRepo(api) {
             }
             found
         }
-        if (cached != null) return@runCatching cached
+        if (cached != null) return@runCatchingCancellable cached
 
         val returnValue = api.resource(freshAuth(), data)
         resourceCache.withLock {
             val add = SavedResourceResponse(unixTime, returnValue, data)
-            if (resourceCache.size > CACHE_SIZE) {
+            if (resourceCache.size >= CACHE_SIZE) {
                 resourceCache[resourceCacheIndex] = add // rolling cache
                 resourceCacheIndex = (resourceCacheIndex + 1) % CACHE_SIZE
             } else {
@@ -61,7 +78,7 @@ class SubtitleRepo(override val api: SubtitleAPI) : AuthRepo(api) {
 
     @WorkerThread
     suspend fun search(query: SubtitleSearch): Result<List<SubtitleEntity>> {
-        return runCatching {
+        return runCatchingCancellable {
             val cached = searchCache.withLock {
                 var found: List<SubtitleEntity>? = null
                 for (item in searchCache) {
@@ -74,14 +91,14 @@ class SubtitleRepo(override val api: SubtitleAPI) : AuthRepo(api) {
                 found
             }
 
-            if (cached != null) return@runCatching cached
+            if (cached != null) return@runCatchingCancellable cached
             val returnValue = api.search(freshAuth(), query) ?: emptyList()
 
             // only cache valid return values
             if (returnValue.isNotEmpty()) {
                 val add = SavedSearchResponse(unixTime, returnValue, query, idPrefix)
                 searchCache.withLock {
-                    if (searchCache.size > CACHE_SIZE) {
+                    if (searchCache.size >= CACHE_SIZE) {
                         searchCache[searchCacheIndex] = add // rolling cache
                         searchCacheIndex = (searchCacheIndex + 1) % CACHE_SIZE
                     } else {

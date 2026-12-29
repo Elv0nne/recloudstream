@@ -16,10 +16,10 @@ import com.lagradost.cloudstream3.utils.Coroutines.main
 import com.lagradost.cloudstream3.utils.Coroutines.mainWork
 import com.lagradost.cloudstream3.utils.Coroutines.runOnMainThread
 import com.lagradost.nicehttp.requestCreator
-import io.ktor.http.Url
-import io.ktor.http.decodeURLPart
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
 import okhttp3.Request
@@ -163,6 +163,7 @@ actual class WebViewResolver actual constructor(
 
                         if (script != null) {
                             runOnMainThread {
+                                if (shouldExit.get()) return@runOnMainThread
                                 // The extension's callback runs on the main thread here, far from
                                 // the coroutine that would catch what it throws
                                 view.evaluateJavascript(script)
@@ -225,10 +226,9 @@ actual class WebViewResolver actual constructor(
                          *  e.g the recaptcha request.
                          * */
                         return@runBlocking try {
+                            val isHttpUrl = WebViewUrlHelper.isHttpUrl(webViewUrl)
                             when {
-                                blacklistedFiles.any { Url(webViewUrl).encodedPath.decodeURLPart().contains(it) } || webViewUrl.endsWith(
-                                    "/favicon.ico"
-                                ) -> WebResourceResponse(
+                                WebViewUrlHelper.isBlacklistedUrl(webViewUrl, blacklistedFiles) -> WebResourceResponse(
                                     "image/png",
                                     null,
                                     null
@@ -239,12 +239,12 @@ actual class WebViewResolver actual constructor(
                                     request
                                 )
 
-                                useOkhttp && request.method == "GET" -> app.get(
+                                useOkhttp && isHttpUrl && request.method == "GET" -> app.get(
                                     webViewUrl,
                                     headers = request.requestHeaders
                                 ).okhttpResponse.toWebResourceResponse()
 
-                                useOkhttp && request.method == "POST" -> app.post(
+                                useOkhttp && isHttpUrl && request.method == "POST" -> app.post(
                                     webViewUrl,
                                     headers = request.requestHeaders
                                 ).okhttpResponse.toWebResourceResponse()
@@ -254,6 +254,9 @@ actual class WebViewResolver actual constructor(
                                     request
                                 )
                             }
+                        } catch (e: TimeoutCancellationException) {
+                            if (!isActive) throw e
+                            null
                         } catch (e: CancellationException) {
                             throw e
                         } catch (_: Exception) {
@@ -290,6 +293,7 @@ actual class WebViewResolver actual constructor(
                 webView?.loadUrl(url, headers.toMap())
             } catch (e: Exception) {
                 logError(e)
+                shouldExit.set(true)
             }
         }
 
@@ -334,12 +338,21 @@ fun WebResourceRequest.toRequest(): Request? {
 
 fun Response.toWebResourceResponse(): WebResourceResponse {
     val contentTypeValue = this.header("Content-Type")
-    // 1. contentType. 2. charset
-    val typeRegex = Regex("""(.*);(?:.*charset=(.*)(?:|;)|)""")
-    return if (contentTypeValue != null) {
-        val found = typeRegex.find(contentTypeValue)
-        val contentType = found?.groupValues?.getOrNull(1)?.ifBlank { null } ?: contentTypeValue
-        val charset = found?.groupValues?.getOrNull(2)?.ifBlank { null }
+    return if (!contentTypeValue.isNullOrBlank()) {
+        val parts = contentTypeValue.split(";")
+        val contentType = parts.firstOrNull()?.trim()?.ifBlank { null } ?: "application/octet-stream"
+        val charset = parts.drop(1)
+            .firstNotNullOfOrNull { param ->
+                val eqIndex = param.indexOf('=')
+                if (eqIndex <= 0) return@firstNotNullOfOrNull null
+                val key = param.substring(0, eqIndex).trim()
+                if (!key.equals("charset", ignoreCase = true)) return@firstNotNullOfOrNull null
+                param.substring(eqIndex + 1)
+                    .trim()
+                    .removeSurrounding("\"")
+                    .removeSurrounding("'")
+                    .ifBlank { null }
+            }
         WebResourceResponse(contentType, charset, this.body.byteStream())
     } else {
         WebResourceResponse("application/octet-stream", null, this.body.byteStream())

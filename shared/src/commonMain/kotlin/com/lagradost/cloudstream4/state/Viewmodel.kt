@@ -113,7 +113,12 @@ data class SingleActiveQuery(
     val dispatcher: CoroutineDispatcher,
     private var job: Job? = null,
     private val mutex: Mutex = Mutex(),
+    private val supervisor: Job = SupervisorJob(),
 ) {
+    fun cancelNow() {
+        supervisor.cancel()
+    }
+
     suspend fun cancel() {
         mutex.withLock {
             job?.cancel()
@@ -123,7 +128,7 @@ data class SingleActiveQuery(
     }
 
     suspend fun launch(block: suspend CoroutineScope.() -> Unit) {
-        val currentScope = CoroutineScope(currentCoroutineContext())
+        val currentScope = CoroutineScope(currentCoroutineContext() + supervisor)
         val obj: suspend CoroutineScope.() -> Unit = {
             try {
                 withContext(dispatcher) {

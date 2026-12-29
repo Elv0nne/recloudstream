@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
+import java.util.concurrent.atomic.AtomicBoolean
 
 // 1. Put a download on the queue
 // 2. The queue manager starts a foreground service to handle the queue
@@ -47,13 +48,17 @@ object DownloadQueueManager {
 
     val queue: StateFlow<Array<DownloadQueueWrapper>> by lazy { _queue }
 
+    private val persistenceStarted = AtomicBoolean(false)
+
     /** Start the queue, marks all queue objects as in progress.
      * Note that this may run twice without the service restarting
      * because MainActivity may be recreated. */
     fun init(context: Context) {
-        ioSafe {
-            _queue.collect { queue ->
-                setKey(QUEUE_KEY, queue)
+        if (persistenceStarted.compareAndSet(false, true)) {
+            ioSafe {
+                _queue.collect { queue ->
+                    setKey(QUEUE_KEY, queue)
+                }
             }
         }
 
@@ -104,14 +109,17 @@ object DownloadQueueManager {
     /** Adds an object to the internal persistent queue. It does not re-add an existing item. @return true if successfully added  */
     private fun add(downloadQueueWrapper: DownloadQueueWrapper): Boolean {
         Log.d(TAG, "Download added to queue: $downloadQueueWrapper")
-        val newQueue = _queue.updateAndGet { localQueue ->
+        var added = false
+        _queue.update { localQueue ->
             // Do not add the same episode twice
             if (downloadQueueWrapper.isCurrentlyDownloading() || localQueue.any { it.id == downloadQueueWrapper.id }) {
-                return@updateAndGet localQueue
+                added = false
+                return@update localQueue
             }
+            added = true
             localQueue + downloadQueueWrapper
         }
-        return newQueue.any { it.id == downloadQueueWrapper.id }
+        return added
     }
 
     /** Removes all objects with the same id from the internal persistent queue */
@@ -137,22 +145,30 @@ object DownloadQueueManager {
 
     private fun reorder(downloadQueueWrapper: DownloadQueueWrapper, newPosition: Int) {
         _queue.update { localQueue ->
-            val newIndex = newPosition.coerceIn(0, localQueue.size)
             val id = downloadQueueWrapper.id
-
-            val newQueue = localQueue.filter { it.id != id }.toMutableList().apply {
-                this.add(newIndex, downloadQueueWrapper)
-            }.toTypedArray()
-
-            newQueue
+            if (downloadQueueWrapper.isCurrentlyDownloading() || localQueue.none { it.id == id }) {
+                return@update localQueue
+            }
+            val filtered = localQueue.filter { it.id != id }.toMutableList()
+            val newIndex = newPosition.coerceIn(0, filtered.size)
+            filtered.add(newIndex, downloadQueueWrapper)
+            filtered.toTypedArray()
         }
     }
 
     /** Start a real download from the first item in the queue */
     fun popQueue(context: Context): VideoDownloadManager.EpisodeDownloadInstance? {
-        val first = queue.value.firstOrNull() ?: return null
-
-        remove(first.id)
+        var popped: DownloadQueueWrapper? = null
+        _queue.update { localQueue ->
+            val first = localQueue.firstOrNull()
+            if (first == null) {
+                popped = null
+                return@update localQueue
+            }
+            popped = first
+            localQueue.copyOfRange(1, localQueue.size)
+        }
+        val first = popped ?: return null
 
         val downloadInstance = VideoDownloadManager.EpisodeDownloadInstance(context, first)
 
@@ -213,8 +229,7 @@ object DownloadQueueManager {
         }
     }
 
-    /** Will move the download queue wrapper to a new position in the queue.
-     * If the item does not exist it will also insert it. */
+    /** Will move the download queue wrapper to a new position in the queue if it is still queued. */
     fun reorderItem(downloadQueueWrapper: DownloadQueueWrapper, newPosition: Int) {
         ioSafe {
             reorder(downloadQueueWrapper, newPosition)

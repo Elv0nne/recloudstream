@@ -14,7 +14,6 @@ import com.lagradost.cloudstream3.utils.AppUtils.parseJson
 import com.lagradost.cloudstream3.utils.Coroutines.main
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import java.io.InputStream
 import java.lang.Thread.sleep
 import java.util.*
 import kotlin.concurrent.thread
@@ -95,8 +94,9 @@ object FillerEpisodeCheck {
         }
         
         /** The entire "database" is stored as a json file we can parse */
-        val stream: InputStream = com.lagradost.AnimeDB.getDatabaseStream()!!
-        val text = stream.reader().readText()
+        val text = com.lagradost.AnimeDB.getDatabaseStream()!!.use { stream ->
+            stream.reader().readText()
+        }
 
         val allMedia = parseJson<Array<CombinedMedia>>(text)
         val pending = Database()
@@ -109,7 +109,7 @@ object FillerEpisodeCheck {
             map.malId?.let { id -> pending.mal[id] = media }
             map.anilistId?.let { id -> pending.anilist[id] = media }
             map.kitsuId?.let { id -> pending.kitsu[id] = media }
-            map.season?.tmdb?.let { id -> pending.tmdb[id] = media }
+            map.themoviedbId?.let { id -> pending.tmdb[id] = media }
         }
         database = pending
         return pending
@@ -126,8 +126,9 @@ object FillerEpisodeCheck {
             return null
         }
         /** Try to hit the cache for this entry, to avoid recreating the hashset */
-        loadCache[data.getId()]?.let { cachedResponse ->
-            return cachedResponse
+        val cacheId = data.getId()
+        if (loadCache.containsKey(cacheId)) {
+            return loadCache[cacheId]
         }
         val db = loadJson()
 

@@ -145,6 +145,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /** This starts at 1 */
@@ -631,8 +632,13 @@ class ResultViewModel2 : ViewModel() {
                 val episodes =
                     allEpisodes[index] ?: return@mapNotNull null // this should never happened
 
+                if (episodes.isEmpty()) {
+                    return@mapNotNull null
+                }
+
                 // fast case
-                val EPISODE_RANGE_OVERLOAD = EPISODE_RANGE_SIZE + 10
+                val rangeSize = EPISODE_RANGE_SIZE.coerceAtLeast(1)
+                val EPISODE_RANGE_OVERLOAD = rangeSize + 10
                 if (episodes.size <= EPISODE_RANGE_OVERLOAD) {
                     return@mapNotNull index to listOf(
                         EpisodeRange(
@@ -643,23 +649,25 @@ class ResultViewModel2 : ViewModel() {
                     )
                 }
 
-                if (episodes.isEmpty()) {
-                    return@mapNotNull null
-                }
-
                 val list = mutableListOf<EpisodeRange>()
 
                 val currentEpisode = episodes.first()
                 var currentIndex = 0
                 val maxIndex = episodes.size
-                var targetEpisode = 0
+                val rangeSizeLong = rangeSize.toLong()
+                var targetEpisode = 0L
                 var currentMin = currentEpisode.episode
                 var currentMax = currentEpisode.episode
 
                 while (currentIndex < maxIndex) {
                     val startIndex = currentIndex
-                    targetEpisode += EPISODE_RANGE_SIZE
-                    while (currentIndex < maxIndex && episodes[currentIndex].episode <= targetEpisode) {
+                    val epNum = episodes[currentIndex].episode.toLong()
+                    targetEpisode = if (epNum > targetEpisode + rangeSizeLong) {
+                        ((epNum - 1L) / rangeSizeLong + 1L) * rangeSizeLong
+                    } else {
+                        targetEpisode + rangeSizeLong
+                    }
+                    while (currentIndex < maxIndex && episodes[currentIndex].episode.toLong() <= targetEpisode) {
                         val episodeNumber = episodes[currentIndex].episode
                         if (episodeNumber < currentMin) {
                             currentMin = episodeNumber
@@ -1274,8 +1282,8 @@ class ResultViewModel2 : ViewModel() {
     ): LinkLoadingResult {
         val tempGenerator = RepoLinkGenerator(listOf(result))
 
-        val links: MutableSet<ExtractorLink> = mutableSetOf()
-        val subs: MutableSet<SubtitleData> = mutableSetOf()
+        val links: MutableSet<ExtractorLink> = ConcurrentHashMap.newKeySet()
+        val subs: MutableSet<SubtitleData> = ConcurrentHashMap.newKeySet()
         fun updatePage() {
             if (isVisible && isActive) {
                 _loadedLinks.postValue(LinkProgress(links.size, subs.size))

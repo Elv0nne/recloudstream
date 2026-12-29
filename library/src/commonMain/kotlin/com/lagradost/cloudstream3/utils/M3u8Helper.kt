@@ -249,9 +249,7 @@ object M3u8Helper2 {
             val ts = allTsLinks[index]
 
             val tsResponse = app.get(ts.url, headers = headers, verify = false)
-            val body = tsResponse.body
-            val tsData = body.bytes()
-            body.close()
+            val tsData = tsResponse.body.use { it.bytes() }
             if (tsData.isEmpty()) throw ErrorLoadingException("no data")
 
             // Some sources respond with "error 404" or similar, this checks for small responses that
@@ -345,9 +343,7 @@ object M3u8Helper2 {
             encryptionIv = parseHlsIv(match[3])
             val encryptionKeyResponse =
                 app.get(encryptionUrl, headers = playlistStream.headers, verify = false)
-            val body = encryptionKeyResponse.body
-            encryptionData = body.bytes()
-            body.close()
+            encryptionData = encryptionKeyResponse.body.use { it.bytes() }
         } else {
             encryptionState = false
         }

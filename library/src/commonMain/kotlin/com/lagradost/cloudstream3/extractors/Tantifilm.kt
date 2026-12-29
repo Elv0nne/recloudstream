@@ -5,6 +5,7 @@ import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.utils.ExtractorApi
 import com.lagradost.cloudstream3.utils.AppUtils.parseJson
 import com.lagradost.cloudstream3.utils.ExtractorLink
+import com.lagradost.cloudstream3.utils.Qualities
 import com.lagradost.cloudstream3.utils.newExtractorLink
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -25,7 +26,7 @@ open class Tantifilm : ExtractorApi() {
                 it.file + ".${it.type}",
             ) {
                 this.referer = mainUrl
-                this.quality = it.label.filter{ it.isDigit() }.toInt()
+                this.quality = it.label.filter { c -> c.isDigit() }.toIntOrNull() ?: Qualities.Unknown.value
             }
         }
     }

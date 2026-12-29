@@ -19,6 +19,7 @@ import com.lagradost.cloudstream3.ui.SyncWatchType
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.SyncUtil
 import java.util.*
+import java.util.concurrent.ConcurrentHashMap
 
 
 data class CurrentSynced(
@@ -47,7 +48,7 @@ class SyncViewModel : ViewModel() {
     val userData: LiveData<Resource<SyncAPI.AbstractSyncStatus>?> = _userDataResponse
 
     // prefix, id
-    private val syncs = mutableMapOf<String, String>()
+    private val syncs: MutableMap<String, String> = ConcurrentHashMap()
     //private val _syncIds: MutableLiveData<MutableMap<String, String>> =
     //    MutableLiveData(mutableMapOf())
     //val syncIds: LiveData<MutableMap<String, String>> get() = _syncIds
@@ -105,7 +106,7 @@ class SyncViewModel : ViewModel() {
         return addSync(aniListApi.idPrefix, id ?: return false)
     }
 
-    var hasAddedFromUrl: HashSet<String> = hashSetOf()
+    var hasAddedFromUrl: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     fun addFromUrl(url: String?) = ioSafe {
         Log.i(TAG, "addFromUrl = $url")
@@ -131,11 +132,7 @@ class SyncViewModel : ViewModel() {
 
         val user = userData.value
         if (user is Resource.Success) {
-            user.value.watchedEpisodes?.plus(
-                delta
-            )?.let { episode ->
-                setEpisodes(episode)
-            }
+            setEpisodes((user.value.watchedEpisodes ?: 0) + delta)
         }
     }
 

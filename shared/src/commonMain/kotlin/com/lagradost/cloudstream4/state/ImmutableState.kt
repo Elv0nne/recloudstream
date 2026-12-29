@@ -32,21 +32,25 @@ data class FilterByQuery<Value>(
     val ignoreCase: Boolean = true,
     private val transform: (Value) -> String,
 ) : Function1<Value, Boolean> {
+    private val normalizedQuery: String = if (ignoreCase) query.lowercase() else query
+
     override fun invoke(value: Value): Boolean {
-        if (query.isEmpty()) return onEmpty
+        if (normalizedQuery.isEmpty()) return onEmpty
         val transformed = transform(value)
         val matchAgainst = if (ignoreCase) transformed.lowercase() else transformed
         return Levenshtein.partialRatio(
-            query,
+            normalizedQuery,
             matchAgainst
         ) > ratio
     }
 
     override fun equals(other: Any?): Boolean {
         if (other === this) return true
-        val other = other as? FilterByQuery<Value> ?: return false
+        val other = other as? FilterByQuery<*> ?: return false
         if (query != other.query) return false
         if (ratio != other.ratio) return false
+        if (onEmpty != other.onEmpty) return false
+        if (ignoreCase != other.ignoreCase) return false
         if (transform != other.transform) return false
         return true
     }
@@ -54,6 +58,8 @@ data class FilterByQuery<Value>(
     override fun hashCode(): Int {
         var result = ratio
         result = 31 * result + query.hashCode()
+        result = 31 * result + onEmpty.hashCode()
+        result = 31 * result + ignoreCase.hashCode()
         result = 31 * result + transform.hashCode()
         return result
     }
@@ -76,6 +82,8 @@ data class SortByMatching<Value>(
     val ignoreCase: Boolean = true,
     val transform: (Value) -> String,
 ) : Comparator<Value> {
+    private val normalizedQuery: String = if (ignoreCase) query.lowercase() else query
+
     override fun compare(p0: Value?, p1: Value?): Int {
         if (p0 == p1) return 0
         if (p0 == null) return -1
@@ -83,11 +91,11 @@ data class SortByMatching<Value>(
         return score(p1).compareTo(score(p0))
     }
 
-    fun score(p0: Value) : Int {
+    fun score(p0: Value): Int {
         val transformed = transform(p0)
         val matchAgainst = if (ignoreCase) transformed.lowercase() else transformed
         return Levenshtein.partialRatio(
-            query,
+            normalizedQuery,
             matchAgainst
         )
     }

@@ -117,7 +117,11 @@ object InAppUpdater {
         }).toList()
 
         val found = foundList.lastOrNull()
-        val foundAsset = found?.assets?.getOrNull(0)
+        val foundAsset = found?.assets?.firstOrNull {
+            it.contentType == "application/vnd.android.package-archive"
+        } ?: found?.assets?.firstOrNull {
+            it.name.endsWith(".apk", ignoreCase = true)
+        } ?: found?.assets?.getOrNull(0)
         val foundVersion = foundAsset?.name?.let { versionRegex.find(it) }
 
         if (foundVersion == null) {
@@ -131,14 +135,15 @@ object InAppUpdater {
         val shouldUpdate = if (foundAsset.browserDownloadUrl.isBlank()) {
             false
         } else {
-            currentVersion?.versionName?.let { versionName ->
+            val currentVersionCode = currentVersion?.versionName?.let { versionName ->
                 versionRegexLocal.find(versionName)?.groupValues?.let {
                     it[3].toInt() * 100_000_000 + it[4].toInt() * 10_000 + it[5].toInt()
                 }
-            }?.compareTo(
-                foundVersion.groupValues.let {
-                    it[3].toInt() * 100_000_000 + it[4].toInt() * 10_000 + it[5].toInt()
-                })!! < 0
+            }
+            val foundVersionCode = foundVersion.groupValues.let {
+                it[3].toInt() * 100_000_000 + it[4].toInt() * 10_000 + it[5].toInt()
+            }
+            currentVersionCode != null && currentVersionCode < foundVersionCode
         }
 
         return Update(
@@ -163,9 +168,11 @@ object InAppUpdater {
             rel.prerelease || rel.tagName == "pre-release"
         }
 
-        val foundAsset = found?.assets?.filter { it ->
+        val foundAsset = found?.assets?.firstOrNull {
             it.contentType == "application/vnd.android.package-archive"
-        }?.getOrNull(0)
+        } ?: found?.assets?.firstOrNull {
+            it.name.endsWith(".apk", ignoreCase = true)
+        }
 
         if (foundAsset == null) {
             return Update(false, null, null, null, null)
@@ -198,11 +205,17 @@ object InAppUpdater {
             }?.forEach { deleteFileOnExit(it) }
 
             val downloadedFile = File.createTempFile(appUpdateName, ".$appUpdateSuffix")
-            val sink: BufferedSink = downloadedFile.sink().buffer()
 
             updateLock.withLock {
-                sink.writeAll(app.get(url).body.source())
-                sink.close()
+                val response = app.get(url)
+                response.body.use { body ->
+                    if (!response.isSuccessful) {
+                        throw IOException("Failed to download update: HTTP ${response.code}")
+                    }
+                    downloadedFile.sink().buffer().use { sink: BufferedSink ->
+                        sink.writeAll(body.source())
+                    }
+                }
                 openApk(this, Uri.fromFile(downloadedFile))
             }
 
@@ -363,8 +376,12 @@ object InAppUpdater {
 
     private fun getSystemProperty(propName: String): String? = try {
         val p = Runtime.getRuntime().exec("getprop $propName")
-        BufferedReader(InputStreamReader(p.inputStream), 1024).use {
-            it.readLine()
+        try {
+            BufferedReader(InputStreamReader(p.inputStream), 1024).use {
+                it.readLine()
+            }
+        } finally {
+            p.destroy()
         }
     } catch (_: IOException) {
         null

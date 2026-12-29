@@ -712,7 +712,7 @@ object DataStoreHelper {
      * If nextEpisode is not specified it will not be able to set the next episode as resumable if progress > NEXT_WATCH_EPISODE_PERCENTAGE
      */
     fun setViewPosAndResume(id: Int?, position: Long, duration: Long, currentEpisode: Any?, nextEpisode: Any?) {
-        val newData = listOf(id,position,duration,currentEpisode,nextEpisode)
+        val newData = listOf(currentAccount, id, position, duration, currentEpisode, nextEpisode)
         if(newData == oldData) {
             return
         }
@@ -728,8 +728,7 @@ object DataStoreHelper {
             }
         }
 
-        val percentage = position * 100L / duration
-        val nextEp = percentage >= NEXT_WATCH_EPISODE_PERCENTAGE
+        val nextEp = duration > 0L && position >= 0L && (position * 100L / duration) >= NEXT_WATCH_EPISODE_PERCENTAGE
         val resumeMeta = if (nextEp) nextEpisode else currentEpisode
         if (resumeMeta == null && nextEp) {
             // remove last watched as it is the last episode and you have watched too much

@@ -22,6 +22,7 @@ import com.lagradost.cloudstream3.utils.UiText
 import com.lagradost.cloudstream3.utils.downloader.DownloadFileManagement.getFileName
 import com.lagradost.cloudstream3.utils.downloader.DownloadFileManagement.getFolder
 import com.lagradost.cloudstream3.utils.txt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 
@@ -155,9 +156,9 @@ object DownloadUtils {
      * */
     internal fun <V> Map<String, V>.appendAndDontOverride(rhs: Map<String, V>): Map<String, V> {
         val out = this.toMutableMap()
-        val current = this.keys.map { it.lowercase() }
+        val current = this.keys.mapTo(HashSet()) { it.lowercase() }
         for ((key, value) in rhs) {
-            if (current.contains(key.lowercase())) continue
+            if (!current.add(key.lowercase())) continue
             out[key] = value
         }
         return out
@@ -177,6 +178,8 @@ object DownloadUtils {
         forEach { job ->
             try {
                 job.join()
+            } catch (e: CancellationException) {
+                throw e
             } catch (t: Throwable) {
                 logError(t)
             }

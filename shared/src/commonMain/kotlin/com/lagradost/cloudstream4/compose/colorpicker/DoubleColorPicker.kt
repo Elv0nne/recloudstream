@@ -98,7 +98,7 @@ fun CircularSquareColorPicker(
     onColorChangeFinished: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
-    var size by remember { mutableStateOf(IntSize.Zero) }
+    var componentSize by remember { mutableStateOf(IntSize.Zero) }
 
     val currentColor by rememberUpdatedState(color)
     val currentOnColorChange by rememberUpdatedState(onColorChange)
@@ -108,13 +108,14 @@ fun CircularSquareColorPicker(
         Box(
             modifier = modifier
                 .size(ColorPickerDefaults.ComponentSize)
-                .onSizeChanged { size = it }
+                .onSizeChanged { componentSize = it }
                 .clip(CircleShape)
-                .pointerInput(Unit) {
+                .pointerInput(interactionSource) {
                     awaitEachGesture {
                         val down = awaitFirstDown()
+                        if (size.width <= 0 || size.height <= 0) return@awaitEachGesture
 
-                        hsvColorForPosition(down.position, size).let { (s, v) ->
+                        circularSquareHsvColorForPosition(down.position, size).let { (s, v) ->
                             currentOnColorChange(currentColor().copy(saturation = s, value = v))
                         }
 
@@ -126,7 +127,7 @@ fun CircularSquareColorPicker(
 
                         var change = awaitTouchSlopOrCancellation(down.id) { change, _ ->
                             change.consume()
-                            hsvColorForPosition(change.position, size).let { (s, v) ->
+                            circularSquareHsvColorForPosition(change.position, size).let { (s, v) ->
                                 currentOnColorChange(currentColor().copy(saturation = s, value = v))
                             }
                         }
@@ -134,7 +135,7 @@ fun CircularSquareColorPicker(
                         // Continue dragging
                         while (change != null && change.pressed) {
                             change.consume()
-                            hsvColorForPosition(change.position, size).let { (s, v) ->
+                            circularSquareHsvColorForPosition(change.position, size).let { (s, v) ->
                                 currentOnColorChange(currentColor().copy(saturation = s, value = v))
                             }
                             change = awaitDragOrCancellation(change.id)
@@ -171,12 +172,12 @@ fun CircularSquareColorPicker(
                 val y = 1.0 - currentColor().value * 2.0
 
                 // https://squircular.blogspot.com/2015/09/mapping-circle-to-square.html
-                val u = x * sqrt(1 - y * y * 0.5)
-                val v = y * sqrt(1 - x * x * 0.5)
+                val u = x * sqrt((1 - y * y * 0.5).coerceAtLeast(0.0))
+                val v = y * sqrt((1 - x * x * 0.5).coerceAtLeast(0.0))
 
                 IntOffset(
-                    x = (u * size.width * 0.5 + size.width * 0.5).roundToInt(),//(currentColor().saturation * size.width).roundToInt(),
-                    y = (v * size.height * 0.5 + size.height * 0.5).roundToInt(), //(size.height - currentColor().value * size.height).roundToInt()
+                    x = (u * componentSize.width * 0.5 + componentSize.width * 0.5).roundToInt(),//(currentColor().saturation * size.width).roundToInt(),
+                    y = (v * componentSize.height * 0.5 + componentSize.height * 0.5).roundToInt(), //(size.height - currentColor().value * size.height).roundToInt()
                 )
             }
         ) {
@@ -185,7 +186,10 @@ fun CircularSquareColorPicker(
     }
 }
 
-private fun hsvColorForPosition(position: Offset, size: IntSize): Pair<Float, Float> {
+internal fun circularSquareHsvColorForPosition(position: Offset, size: IntSize): Pair<Float, Float> {
+    if (size.width <= 0 || size.height <= 0 || !position.x.isFinite() || !position.y.isFinite()) {
+        return 0f to 0f
+    }
     val clampedX = position.x / size.width
     val clampedY = position.y / size.height
 

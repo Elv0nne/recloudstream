@@ -31,7 +31,10 @@ import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.puttingAll
 import kotlinx.collections.immutable.toPersistentMap
 import kotlinx.collections.immutable.toPersistentSet
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -117,6 +120,8 @@ data class PluginSortBy(
     val query: String,
     val ignoreCase: Boolean = true,
 ) : Comparator<Plugin> {
+    private val normalizedQuery: String = if (ignoreCase) query.lowercase() else query
+
     override fun compare(p0: Plugin?, p1: Plugin?): Int {
         if (p0 == p1) return 0
         if (p0 == null) return -1
@@ -125,18 +130,20 @@ data class PluginSortBy(
     }
 
     fun score(plugin: Plugin): Int {
+        val name = if (ignoreCase) plugin.info.name.lowercase() else plugin.info.name
         val score1 = Levenshtein.partialRatio(
-            plugin.info.name.lowercase(),
-            query
+            name,
+            normalizedQuery
         )
         if (score1 > 80) {
             return score1
         }
-        val score2 = plugin.info.description?.take(64)?.lowercase()
+        val score2 = plugin.info.description?.take(64)
+            ?.let { desc -> if (ignoreCase) desc.lowercase() else desc }
             ?.let { description ->
                 Levenshtein.partialRatio(
                     description,
-                    query
+                    normalizedQuery
                 )
             } ?: 0
         return maxOf(score1, score2)
@@ -148,11 +155,13 @@ data class PluginFilterByQuery(
     val query: String,
     private val ratio: Int = 80,
 ) : Function1<Plugin, Boolean> {
+    private val normalizedQuery: String = query.lowercase()
+
     override fun invoke(value: Plugin): Boolean {
-        if (query.isEmpty()) return true
+        if (normalizedQuery.isEmpty()) return true
         val score1 = Levenshtein.partialRatio(
             value.info.name.lowercase(),
-            query
+            normalizedQuery
         )
 
         if (score1 > ratio) return true
@@ -160,7 +169,7 @@ data class PluginFilterByQuery(
             ?.let { description ->
                 Levenshtein.partialRatio(
                     description,
-                    query
+                    normalizedQuery
                 )
             }
 
@@ -214,8 +223,9 @@ data class FilterPlugin(
                     plugin.info.tvTypes.any(tvTypes::contains)
                 }) &&
                 /** Filter by language */
-                !(plugin.info.language?.let(removeLanguages::contains)
-                    ?: removeLanguages.contains("")) &&
+                !removeLanguages.contains(
+                    if (plugin.info.language.isNullOrBlank()) "" else plugin.info.language
+                ) &&
                 /** Filter by query */
                 query(plugin)
 }
@@ -276,10 +286,7 @@ data class DerivedRepositoryState(
 
         val newCountOfTypes = countOfTypes.copyOf()
         for (type in value.info.tvTypes) {
-            newCountOfTypes[type.ordinal] = newCountOfTypes[type.ordinal] - 1
-        }
-        if (value.info.tvTypes.isEmpty()) {
-            newCountOfTypes[TvType.Others.ordinal] -= 1
+            newCountOfTypes[type.ordinal] = newCountOfTypes[type.ordinal] + 1
         }
         if (value.info.tvTypes.isEmpty()) {
             newCountOfTypes[TvType.Others.ordinal] += 1
@@ -493,6 +500,8 @@ class ExtensionsViewModel2(
         super.onCleared()
         repositoryDispatcher.cancelAllNow()
         downloadDispatcher.cancelAllNow()
+        addRepositoryDispatcher.cancelNow()
+        updatePluginsDispatcher.cancelNow()
     }
 
     @OptIn(ExperimentalAtomicApi::class)
@@ -769,6 +778,7 @@ class ExtensionsViewModel2(
                     )
                 }
             }.onFailure { e ->
+                if (e is CancellationException && (e !is TimeoutCancellationException || !isActive)) throw e
                 /** -> Unable to remove, so we just show the error */
                 updateState {
                     copy(repositories = repositories.updating(repository.uuid) {
@@ -783,6 +793,7 @@ class ExtensionsViewModel2(
         val downloadLocation = plugin.downloadLocation ?: return
         downloadDispatcher.launch(plugin.uuid) {
             runCatching { manager.deletePlugin(downloadLocation) }.onFailure { t ->
+                if (t is CancellationException && (t !is TimeoutCancellationException || !isActive)) throw t
                 updateState {
                     copy(plugins = plugins.updating(plugin.uuid) {
                         copy(status = PluginStatus.Failed(t))
@@ -835,6 +846,9 @@ class ExtensionsViewModel2(
                 )
             }.onFailure { t ->
                 /** Cancellation means that we restarted this, so the caller updates the status */
+                if (t is CancellationException && (t !is TimeoutCancellationException || !isActive)) {
+                    throw t
+                }
                 if (!isActive) {
                     return@launch
                 }
@@ -962,7 +976,22 @@ class ExtensionsViewModel2(
                 })
             }
             true
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: TimeoutCancellationException) {
+            if (!currentCoroutineContext().isActive) {
+                updateState {
+                    copy(plugins = plugins.updating(plugin.uuid) {
+                        copy(status = PluginStatus.Idle)
+                    })
+                }
+                throw e
+            }
+            updateState {
+                copy(plugins = plugins.updating(plugin.uuid) {
+                    copy(status = PluginStatus.Failed(e))
+                })
+            }
+            false
+        } catch (e: CancellationException) {
             updateState {
                 copy(plugins = plugins.updating(plugin.uuid) {
                     copy(status = PluginStatus.Idle)
@@ -988,6 +1017,9 @@ class ExtensionsViewModel2(
                 )
             }.onFailure { t ->
                 /** Cancellation means that we restarted this, so the caller updates the status */
+                if (t is CancellationException && (t !is TimeoutCancellationException || !isActive)) {
+                    throw t
+                }
                 if (!isActive) {
                     return@launch
                 }

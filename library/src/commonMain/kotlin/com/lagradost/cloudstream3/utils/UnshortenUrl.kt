@@ -57,7 +57,7 @@ object ShortLink {
             visitedUrls += currentUrl
             count -= 1
 
-            val domain = Url(currentUrl.trim()).host
+            val domain = runCatching { Url(currentUrl.trim()).host }.getOrNull() ?: break
             currentUrl = shortList.firstOrNull {
                 it.regex.find(domain) != null || type == it.type
             }?.function?.let { it(currentUrl) } ?: break
@@ -67,7 +67,7 @@ object ShortLink {
 
     suspend fun unshortenAdfly(url: String): String {
         val html = app.get(url).text
-        val ysmm = Regex("""var ysmm =.*;?""").find(html)!!.value
+        val ysmm = Regex("""var ysmm =.*;?""").find(html)?.value ?: return url
         if (ysmm.isNotEmpty()) {
             var left = ""
             var right = ""
@@ -115,10 +115,16 @@ object ShortLink {
                 r = app.get(url, allowRedirects = true)
                 url = r.url
                 val link =
-                    Regex("<iframe[^<>]*src=\\'([^'>]*)\\'[^<>]*>").find(r.text)?.value
-                        ?: Regex("""action="(?:[^/]+.*?/[^/]+/([a-zA-Z0-9_]+))">""").find(r.text)?.value
-                        ?: Regex("""href","((.|\\n)*?)"""").findAll(r.text)
-                            .elementAtOrNull(1)?.groupValues?.get(1)
+                    Regex("<iframe[^<>]*src=\\'([^'>]*)\\'[^<>]*>")
+                        .findAll(r.text)
+                        .firstNotNullOfOrNull { it.groupValues.getOrNull(1)?.trim()?.ifBlank { null } }
+                        ?: Regex("""action="([^"/]+[^"]*/[^"/]+/[a-zA-Z0-9_]+)">""")
+                            .findAll(r.text)
+                            .firstNotNullOfOrNull { it.groupValues.getOrNull(1)?.trim()?.ifBlank { null } }
+                        ?: Regex("""href","([^"]*)"""")
+                            .findAll(r.text)
+                            .drop(1)
+                            .firstNotNullOfOrNull { it.groupValues.getOrNull(1)?.trim()?.ifBlank { null } }
 
                 if (link != null) {
                     url = link
@@ -126,7 +132,7 @@ object ShortLink {
             }
         }
 
-        val short = Regex("""^https?://.*?(https?://.*)""").find(url)?.value
+        val short = Regex("""^https?://.*?(https?://.*)""").find(url)?.groupValues?.getOrNull(1)
         if (short != null) {
             url = short
         }
@@ -135,13 +141,13 @@ object ShortLink {
                 url,
                 allowRedirects = false
             )
-            if (r.headers["location"] != null) {
-                url = r.headers["location"].toString()
+            r.headers["location"]?.trim()?.ifBlank { null }?.let { location ->
+                url = location
             }
         }
         if (url.contains("snip.")) {
             if (url.contains("out_generator")) {
-                url = Regex("url=(.*)\$").find(url)!!.value
+                url = Regex("url=(.*)\$").find(url)?.groupValues?.getOrNull(1)?.trim()?.ifBlank { null } ?: url
             } else if (url.contains("/decode/")) {
                 url = app.get(url, allowRedirects = true).url
             }
@@ -165,16 +171,16 @@ object ShortLink {
     }
 
     suspend fun unshortenNuovoLink(url: String): String {
-        return app.get(url, allowRedirects = true).document.selectFirst("a")!!.attr("href")
-
+        return app.get(url, allowRedirects = true).document.selectFirst("a")
+            ?.attr("href")?.trim()?.ifBlank { null } ?: url
     }
 
     suspend fun unshortenUprot(url: String): String {
         val page = app.get(url).text
         Regex("""<a[^>]+href="([^"]+)".*Continue""").findAll(page)
-            .map { it.value.replace("""<a href="""", "") }
-            .toList().forEach { link ->
-                if (link.contains("https://maxstream.video") || link.contains("https://uprot.net") && link != url) {
+            .mapNotNull { it.groupValues.getOrNull(1) }
+            .forEach { link ->
+                if (link.contains("https://maxstream.video") || (link.contains("https://uprot.net") && link != url)) {
                     return link
                 }
             }
@@ -187,6 +193,6 @@ object ShortLink {
 
     suspend fun unshortenIsecure(url: String): String {
         val doc = app.get(url).document
-        return doc.selectFirst("iframe")?.attr("src")?.trim() ?: url
+        return doc.selectFirst("iframe")?.attr("src")?.trim()?.ifBlank { null } ?: url
     }
 }

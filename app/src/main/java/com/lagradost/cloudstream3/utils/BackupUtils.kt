@@ -38,12 +38,10 @@ import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.KEY_RESU
 import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.KEY_RESUME_PACKAGES
 import com.lagradost.safefile.MediaFileContentType
 import com.lagradost.safefile.SafeFile
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import okhttp3.internal.closeQuietly
 import java.io.IOException
-import java.io.OutputStream
-import java.io.PrintWriter
 import java.lang.System.currentTimeMillis
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -212,8 +210,6 @@ object BackupUtils {
 
     fun backup(context: Context?) = ioSafe {
         if (context == null) return@ioSafe
-        var fileStream: OutputStream? = null
-        var printStream: PrintWriter? = null
 
         try {
             if (!context.checkWrite()) {
@@ -229,10 +225,13 @@ object BackupUtils {
             val backupFile = getBackup(context)
             val stream = setupBackupStream(context, displayName)
 
-            fileStream = stream.openNew()
-            printStream = PrintWriter(fileStream)
-            printStream.print(backupFile.toJson())
+            stream.openNew().bufferedWriter(Charsets.UTF_8).use { writer ->
+                writer.write(backupFile.toJson())
+                writer.flush()
+            }
             showToast(R.string.backup_success, Toast.LENGTH_LONG)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             logError(e)
             try {
@@ -243,9 +242,6 @@ object BackupUtils {
             } catch (e: Exception) {
                 logError(e)
             }
-        } finally {
-            printStream?.closeQuietly()
-            fileStream?.closeQuietly()
         }
     }
 

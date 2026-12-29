@@ -12,23 +12,26 @@ import kotlin.jvm.Throws
 class FcastSession(private val hostAddress: String): AutoCloseable {
     val tag = "FcastSession"
 
+    private val socketLock = Any()
     private var socket: Socket? = null
     @Throws
     @WorkerThread
-    fun open(): Socket {
-        val socket = Socket(hostAddress, FcastManager.TCP_PORT)
-        this.socket = socket
-        return socket
+    fun open(): Socket = synchronized(socketLock) {
+        socket?.closeQuietly()
+        val newSocket = Socket(hostAddress, FcastManager.TCP_PORT)
+        this.socket = newSocket
+        newSocket
     }
 
-    override fun close() {
+    override fun close() = synchronized(socketLock) {
         socket?.closeQuietly()
         socket = null
     }
 
     @Throws
     private fun acquireSocket(): Socket {
-        return socket ?: open()
+        val current = socket
+        return if (current != null && !current.isClosed) current else open()
     }
 
     fun ping() {
@@ -37,9 +40,6 @@ class FcastSession(private val hostAddress: String): AutoCloseable {
 
     fun <T> sendMessage(opcode: Opcode, message: T) {
         ioSafe {
-            val socket = acquireSocket()
-            val outputStream = DataOutputStream(socket.getOutputStream())
-
             val json = message?.toJson()
             val content = json?.toByteArray() ?: ByteArray(0)
 
@@ -52,9 +52,14 @@ class FcastSession(private val hostAddress: String): AutoCloseable {
             }
 
             Log.d(tag, "Sending message with size: $size, opcode: $opcode")
-            outputStream.write(sizeArray)
-            outputStream.write(ByteArray(1) { opcode.value })
-            outputStream.write(content)
+            synchronized(socketLock) {
+                val activeSocket = acquireSocket()
+                val outputStream = DataOutputStream(activeSocket.getOutputStream())
+                outputStream.write(sizeArray)
+                outputStream.write(ByteArray(1) { opcode.value })
+                outputStream.write(content)
+                outputStream.flush()
+            }
         }
     }
 }

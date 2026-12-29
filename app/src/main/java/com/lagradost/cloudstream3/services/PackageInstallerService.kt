@@ -20,12 +20,17 @@ import com.lagradost.cloudstream3.utils.AppContextUtils.createNotificationChanne
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.io.IOException
 import kotlin.math.roundToInt
 
 class PackageInstallerService : Service() {
+    @Volatile
     private var installer: ApkInstaller? = null
 
     private val baseNotification by lazy {
@@ -81,8 +86,13 @@ class PackageInstallerService : Service() {
                     ApkInstaller.InstallProgressStatus.Downloading
                 )
 
-                app.get(url).body.use { body ->
+                val response = app.get(url)
+                response.body.use { body ->
+                    if (!response.isSuccessful) {
+                        throw IOException("Failed to download update: HTTP ${response.code}")
+                    }
                     val inputStream = body.byteStream()
+                    installer?.unregisterInstallActionReceiver()
                     installer = ApkInstaller(this)
                     val totalSize = body.contentLength()
                     var currentSize = 0L
@@ -102,6 +112,11 @@ class PackageInstallerService : Service() {
                 }
             }
             return true
+        } catch (e: TimeoutCancellationException) {
+            if (!currentCoroutineContext().isActive) throw e
+            logError(e)
+            updateNotificationProgress(0f, ApkInstaller.InstallProgressStatus.Failed)
+            return false
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -128,7 +143,10 @@ class PackageInstallerService : Service() {
                 if (state == ApkInstaller.InstallProgressStatus.Failed) {
                     setSmallIcon(R.drawable.rderror)
                     setAutoCancel(true)
+                    setProgress(0, 0, false)
                 } else {
+                    setSmallIcon(R.drawable.rdload)
+                    setAutoCancel(false)
                     setProgress(
                         10000, (10000 * percentage).roundToInt(),
                         state != ApkInstaller.InstallProgressStatus.Downloading
@@ -154,7 +172,7 @@ class PackageInstallerService : Service() {
             // If no sleep then the install prompt may not appear and the notification
             // will disappear instantly
             delay(10_000)
-            this@PackageInstallerService.stopSelf()
+            this@PackageInstallerService.stopSelf(startId)
         }
         return START_NOT_STICKY
     }

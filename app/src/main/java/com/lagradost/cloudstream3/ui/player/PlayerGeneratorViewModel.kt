@@ -24,8 +24,10 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.collections.immutable.toPersistentSet
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.jetbrains.annotations.Contract
@@ -283,13 +285,13 @@ class PlayerGeneratorViewModel : ViewModel() {
     fun preLoadNextLinks() {
         val id = generator?.getId(episodeIndex)
         // Do not preload if already loading
-        if (id == currentLoadingEpisodeId) return
+        if (id != null && id == currentLoadingEpisodeId) return
 
         Log.i(TAG, "preLoadNextLinks")
-        currentJob?.cancel()
+        preloadJob?.cancel()
         currentLoadingEpisodeId = id
 
-        currentJob = viewModelScope.launch {
+        preloadJob = viewModelScope.launch {
             try {
                 if (generator?.hasCache == true && generator?.hasNext(episodeIndex) == true) {
                     safeApiCall {
@@ -303,6 +305,11 @@ class PlayerGeneratorViewModel : ViewModel() {
                         )
                     }
                 }
+            } catch (e: TimeoutCancellationException) {
+                if (!isActive) throw e
+                logError(e)
+            } catch (e: CancellationException) {
+                throw e
             } catch (t: Throwable) {
                 logError(t)
             } finally {
@@ -336,6 +343,7 @@ class PlayerGeneratorViewModel : ViewModel() {
     }
 
     private var currentJob: Job? = null
+    private var preloadJob: Job? = null
     private var currentStampJob: Job? = null
 
     fun loadStamps(duration: Long) {
@@ -387,6 +395,7 @@ class PlayerGeneratorViewModel : ViewModel() {
     fun loadLinks(sourceTypes: Set<ExtractorLinkType> = LOADTYPE_INAPP) {
         Log.i(TAG, "loadLinks with generator=$generator and index=$episodeIndex")
         currentJob?.cancel()
+        preloadJob?.cancel()
         currentStampJob?.cancel()
         val index = episodeIndex
 

@@ -103,11 +103,12 @@ class PlayerSubtitleHelper {
 
     companion object {
         fun String.toSubtitleMimeType(): String {
+            val cleanPath = substringBefore('?').substringBefore('#')
             return when {
-                endsWith("vtt", true) -> MimeTypes.TEXT_VTT
-                endsWith("srt", true) -> MimeTypes.APPLICATION_SUBRIP
-                endsWith("xml", true) || endsWith("ttml", true) -> MimeTypes.APPLICATION_TTML
-                endsWith(".ass", true) || endsWith(".ssa", true) -> MimeTypes.TEXT_SSA
+                cleanPath.endsWith("vtt", true) -> MimeTypes.TEXT_VTT
+                cleanPath.endsWith("srt", true) -> MimeTypes.APPLICATION_SUBRIP
+                cleanPath.endsWith("xml", true) || cleanPath.endsWith("ttml", true) -> MimeTypes.APPLICATION_TTML
+                cleanPath.endsWith(".ass", true) || cleanPath.endsWith(".ssa", true) -> MimeTypes.TEXT_SSA
                 else -> MimeTypes.APPLICATION_SUBRIP
             }
         }

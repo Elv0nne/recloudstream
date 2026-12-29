@@ -1,6 +1,7 @@
 package com.lagradost.cloudstream3.services
 
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
@@ -23,8 +24,13 @@ import com.lagradost.cloudstream3.utils.DataStoreHelper.getAllSubscriptions
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getDub
 import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
 import com.lagradost.cloudstream3.utils.downloader.DownloadUtils.getImageBitmapFromUrl
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 const val SUBSCRIPTION_CHANNEL_ID = "cloudstream3.subscriptions"
 const val SUBSCRIPTION_WORK_NAME = "work_subscription"
@@ -78,7 +84,7 @@ class SubscriptionWorkManager(val context: Context, workerParams: WorkerParamete
             .setSmallIcon(com.google.android.gms.cast.framework.R.drawable.quantum_ic_refresh_white_24)
             .setProgress(0, 0, true)
 
-    private val updateNotificationBuilder =
+    private fun newUpdateNotificationBuilder(): NotificationCompat.Builder =
         NotificationCompat.Builder(context, SUBSCRIPTION_CHANNEL_ID)
             .setColorized(true)
             .setOnlyAlertOnce(true)
@@ -90,6 +96,7 @@ class SubscriptionWorkManager(val context: Context, workerParams: WorkerParamete
     private val notificationManager: NotificationManager =
         context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
+    @Synchronized
     private fun updateProgress(max: Int, progress: Int, indeterminate: Boolean) {
         notificationManager.notify(
             SUBSCRIPTION_NOTIFICATION_ID, progressNotificationBuilder
@@ -123,9 +130,9 @@ class SubscriptionWorkManager(val context: Context, workerParams: WorkerParamete
             }
 
             val max = subscriptions.size
-            var progress = 0
+            val progress = AtomicInteger(0)
 
-            updateProgress(max, progress, true)
+            updateProgress(max, 0, true)
 
             // We need all plugins loaded.
             PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_loadAllOnlinePlugins(context)
@@ -186,7 +193,13 @@ class SubscriptionWorkManager(val context: Context, workerParams: WorkerParamete
                         }.putExtra(MainActivity.API_NAME_EXTRA_KEY, api.name)
 
                         val pendingIntent =
-                            PendingIntentCompat.getActivity(context, 0, intent, 0, false)
+                            PendingIntentCompat.getActivity(
+                                context,
+                                id,
+                                intent,
+                                PendingIntent.FLAG_UPDATE_CURRENT,
+                                false
+                            )
 
                         val poster = ioWork {
                             savedData.posterUrl?.let { url ->
@@ -198,7 +211,8 @@ class SubscriptionWorkManager(val context: Context, workerParams: WorkerParamete
                         }
 
                         val updateNotification =
-                            updateNotificationBuilder.setContentTitle(updateHeader)
+                            newUpdateNotificationBuilder()
+                                .setContentTitle(updateHeader)
                                 .setContentText(updateDescription)
                                 .setContentIntent(pendingIntent)
                                 .setLargeIcon(poster)
@@ -207,14 +221,24 @@ class SubscriptionWorkManager(val context: Context, workerParams: WorkerParamete
                         notificationManager.notify(id, updateNotification)
                     }
 
-                    // You can probably get some issues here since this is async but it does not matter much.
-                    updateProgress(max, ++progress, false)
+                    updateProgress(max, progress.incrementAndGet(), false)
+                } catch (e: TimeoutCancellationException) {
+                    if (!currentCoroutineContext().isActive) throw e
+                    logError(e)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (t: Throwable) {
                     logError(t)
                 }
             }
 
             return Result.success()
+        } catch (e: TimeoutCancellationException) {
+            if (!currentCoroutineContext().isActive) throw e
+            logError(e)
+            return Result.success()
+        } catch (e: CancellationException) {
+            throw e
         } catch (t: Throwable) {
             logError(t)
             // ye, while this is not correct, but because gods know why android just crashes

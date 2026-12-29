@@ -96,7 +96,11 @@ class AnimeSkipAuth : AuthAPI() {
 
     override suspend fun login(form: AuthLoginResponse): AuthToken? {
         val hash = md5(form.password ?: return null)
-        val emailOrUserName = form.email ?: form.username ?: return null
+        val emailOrUserName = (form.email ?: form.username ?: return null)
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+            .replace("\n", "\\n")
+            .replace("\r", "\\r")
 
         val loginQuery = """
     {
@@ -242,8 +246,13 @@ class AnimeSkip : SkipAPI() {
             else -> return null
         }
 
+        val escapedName = data.name
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+            .replace("\n", "\\n")
+            .replace("\r", "\\r")
         val query = """{
-  searchShows(search: "${data.name}", limit: 1) {
+  searchShows(search: "$escapedName", limit: 1) {
     name
     originalName
     seasonCount
@@ -293,7 +302,7 @@ class AnimeSkip : SkipAPI() {
             val strip2 = stripName(data.japName)
 
             /** Match english name*/
-            val ascii3 = stripName(data.engName)
+            val ascii3 = asciiName(data.engName)
             (strip1 == strip2 && (strip1?.length ?: 0) > MIN_LENGTH) ||
                     (ascii2 == ascii3 && (ascii2?.length ?: 0) > MIN_LENGTH)
         } ?: return null

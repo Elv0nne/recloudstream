@@ -32,6 +32,9 @@ import com.lagradost.cloudstream3.utils.AppUtils.toJson
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import okhttp3.Interceptor
 import okhttp3.Response
 
@@ -209,7 +212,7 @@ abstract class MyDramaListAPI : MainAPI() {
             "15+ - Teens 15 or older" -> "15+"
             "18+ Restricted (violence & profanity)" -> "18+"
             "Not Yet Rated" -> null
-            else -> "null"
+            else -> null
         }
     }
 
@@ -301,8 +304,9 @@ abstract class MyDramaListAPI : MainAPI() {
         }
 
         suspend fun fetchTrailer(): String? {
+            val trailerId = trailer?.id ?: return null
             return app.get(
-                url = "$SITE_HOST/v1/trailers/${trailer?.id}",
+                url = "$SITE_HOST/v1/trailers/$trailerId",
                 interceptor = headerInterceptor
             ).parsedSafe<TrailerRoot>()?.trailer?.trailerDetails?.source
         }
@@ -310,6 +314,8 @@ abstract class MyDramaListAPI : MainAPI() {
         fun fixGenres(): List<String> {
             return (genres as? List<*>)?.mapNotNull { item ->
                 when (item) {
+                    is JsonPrimitive -> item.contentOrNull
+                    is JsonObject -> (item["name"] as? JsonPrimitive)?.contentOrNull
                     is String -> item
                     is Map<*, *> -> item["name"] as? String
                     else -> null

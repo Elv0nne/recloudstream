@@ -21,6 +21,7 @@ import com.lagradost.cloudstream3.syncproviders.SyncIdName
 import com.lagradost.cloudstream3.ui.SyncWatchType
 import com.lagradost.cloudstream3.ui.library.ListSorting
 import com.lagradost.cloudstream3.utils.AppUtils.toJson
+import com.lagradost.cloudstream3.utils.StringUtils.encodeUrl
 import com.lagradost.cloudstream3.utils.txt
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -29,10 +30,13 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.text.SimpleDateFormat
+import java.time.Instant
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 const val KITSU_MAX_SEARCH_LIMIT = 20
 
@@ -109,12 +113,13 @@ class KitsuApi: SyncAPI() {
         )
     }
 
-    override suspend fun refreshToken(token: AuthToken): AuthToken {
+    override suspend fun refreshToken(token: AuthToken): AuthToken? {
+        val refreshToken = token.refreshToken ?: return null
         val res = app.post(
             "$oauthUrl/token",
             data = mapOf(
                 "grant_type" to "refresh_token",
-                "refresh_token" to token.refreshToken!!
+                "refresh_token" to refreshToken
             ),
             interceptor = oauthFallbackInterceptor
         ).parsed<ResponseToken>()
@@ -149,7 +154,7 @@ class KitsuApi: SyncAPI() {
     override suspend fun search(auth: AuthData?, query: String): List<SyncSearchResult>? {
         val auth = auth?.token?.accessToken ?: return null
         val animeSelectedFields = arrayOf("titles","canonicalTitle","posterImage","episodeCount")
-        val url = "$apiUrl/anime?filter[text]=$query&page[limit]=$KITSU_MAX_SEARCH_LIMIT&fields[anime]=${animeSelectedFields.joinToString(",")}"
+        val url = "$apiUrl/anime?filter[text]=${query.encodeUrl()}&page[limit]=$KITSU_MAX_SEARCH_LIMIT&fields[anime]=${animeSelectedFields.joinToString(",")}"
 
         val res = app.get(
             url, headers = mapOf(
@@ -210,8 +215,8 @@ class KitsuApi: SyncAPI() {
             studio = null,
             genres = null,
             trailers = null,
-            startDate = LocalDate.parse(anime.startDate).toEpochDay(),
-            endDate = LocalDate.parse(anime.endDate).toEpochDay(),
+            startDate = parseDateMs(anime.startDate),
+            endDate = parseDateMs(anime.endDate),
             recommendations = null,
             nextSeason =null,
             prevSeason = null,
@@ -254,14 +259,14 @@ class KitsuApi: SyncAPI() {
 
     suspend fun getAnimeIdByTitle(title: String): String? {
         val animeSelectedFields = arrayOf("titles","canonicalTitle")
-        val url = "$apiUrl/anime?filter[text]=$title&page[limit]=$KITSU_MAX_SEARCH_LIMIT&fields[anime]=${animeSelectedFields.joinToString(",")}"
+        val url = "$apiUrl/anime?filter[text]=${title.encodeUrl()}&page[limit]=$KITSU_MAX_SEARCH_LIMIT&fields[anime]=${animeSelectedFields.joinToString(",")}"
 
         val res = app.get(url, interceptor = apiFallbackInterceptor).parsed<KitsuResponse>()
         return res.data.firstOrNull()?.id
     }
 
     override fun urlToId(url: String): String? =
-        Regex("""/anime/((.*)/|(.*))""").find(url)?.groupValues?.first()
+        Regex("""/anime/([^/?#]+)""").find(url)?.groupValues?.getOrNull(1)
 
     override suspend fun updateStatus(
         auth : AuthData?,
@@ -423,13 +428,13 @@ class KitsuApi: SyncAPI() {
     }
 
     private suspend fun getKitsuAnimeListSmart(auth : AuthData): Array<KitsuNode>? {
-        return if (requireLibraryRefresh) {
-            val list = getKitsuAnimeList(auth.token, auth.user.id)
-            setKey(KITSU_CACHED_LIST, auth.user.id.toString(), list)
-            list
-        } else {
-            getKey<Array<KitsuNode>>(KITSU_CACHED_LIST, auth.user.id.toString()) as? Array<KitsuNode>
+        if (!requireLibraryRefresh) {
+            val cached = getKey<Array<KitsuNode>>(KITSU_CACHED_LIST, auth.user.id.toString()) as? Array<KitsuNode>
+            if (cached != null) return cached
         }
+        val list = getKitsuAnimeList(auth.token, auth.user.id)
+        setKey(KITSU_CACHED_LIST, auth.user.id.toString(), list)
+        return list
     }
 
     private suspend fun getKitsuAnimeList(token: AuthToken, userId: Int): Array<KitsuNode> {
@@ -442,8 +447,14 @@ class KitsuApi: SyncAPI() {
 
         while (true) {
             val data: KitsuResponse = getKitsuAnimeListSlice(token, url)
+            val includedById = data.included?.associateBy { it.id }
             data.data.forEachIndexed { index, value ->
-                value.anime = data.included?.get(index)
+                val relId = value.relationships?.anime?.data?.id
+                value.anime = if (relId != null) {
+                    includedById?.get(relId)
+                } else {
+                    data.included?.getOrNull(index)
+                }
             }
 
             fullList.addAll(data.data)
@@ -567,8 +578,14 @@ class KitsuApi: SyncAPI() {
     )
 
     @Serializable
+    data class KitsuRelationshipData(
+        @JsonProperty("id") @SerialName("id") val id: String? = null,
+    )
+
+    @Serializable
     data class KitsuRelationshipsAnime(
         @JsonProperty("links") @SerialName("links") val links: KitsuLinks?,
+        @JsonProperty("data") @SerialName("data") val data: KitsuRelationshipData? = null,
     )
 
     @Serializable
@@ -608,13 +625,31 @@ class KitsuApi: SyncAPI() {
 
     companion object {
         const val KITSU_CACHED_LIST: String = "kitsu_cached_list"
-        private fun parseDateLong(string: String?): Long? {
+        private fun parseDateMs(date: String?): Long? {
+            if (date.isNullOrBlank()) return null
             return try {
-                SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.getDefault()).parse(
-                    string ?: return null
-                )?.time?.div(1000)
-            } catch (_: Exception) {
+                LocalDate.parse(date).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            } catch (_: RuntimeException) {
                 null
+            }
+        }
+
+        private fun parseDateLong(string: String?): Long? {
+            if (string.isNullOrBlank()) return null
+            return try {
+                Instant.parse(string).epochSecond
+            } catch (_: Exception) {
+                try {
+                    OffsetDateTime.parse(string).toEpochSecond()
+                } catch (_: Exception) {
+                    try {
+                        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.ROOT).apply {
+                            timeZone = TimeZone.getTimeZone("UTC")
+                        }.parse(string)?.time?.div(1000)
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
             }
         }
 

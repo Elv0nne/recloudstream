@@ -303,12 +303,17 @@ open class TmdbProvider : MainAPI() {
             }
     }
 
+    private suspend fun fetchTvContentRating(id: Int?, country: String): String? {
+        id ?: return null
+        return parseJson<TmdbContentRatings>(
+            getApi("/tv/$id/content_ratings")
+        ).results?.firstOrNull { it.country == country }?.rating
+    }
+
     open suspend fun fetchContentRating(id: Int?, country: String): String? {
         id ?: return null
         // Try TV content ratings first
-        val tvRating = parseJson<TmdbContentRatings>(
-            getApi("/tv/$id/content_ratings")
-        ).results?.firstOrNull { it.country == country }?.rating
+        val tvRating = fetchTvContentRating(id, country)
         if (tvRating != null) return tvRating
 
         // Fall back to movie release dates
@@ -362,14 +367,17 @@ open class TmdbProvider : MainAPI() {
             plot = overview
             addImdbId(externalIds?.imdbId)
             tags = genres?.mapNotNull { it.name }
-            duration = episodeRunTime?.average()?.toInt()
+            duration = episodeRunTime?.takeIf { it.isNotEmpty() }?.average()?.toInt()
             score = Score.from10(voteAverage)
             addTrailer(videos.toTrailers())
-            recommendations = (this@toLoadResponse.recommendations
-                ?: this@toLoadResponse.similar)?.results?.map { it.toSearchResponse() }
+            recommendations = (this@toLoadResponse.recommendations?.results?.takeIf { it.isNotEmpty() }
+                ?: this@toLoadResponse.similar?.results)?.map { it.toSearchResponse() }
             addActors(credits?.cast?.toList().toActors())
-            contentRating = contentRatings?.results?.firstOrNull { it.country == "US" }?.rating
-                ?: fetchContentRating(id, "US")
+            contentRating = if (contentRatings != null) {
+                contentRatings.results?.firstOrNull { it.country == "US" }?.rating
+            } else {
+                fetchTvContentRating(id, "US")
+            }
         }
     }
 
@@ -394,8 +402,8 @@ open class TmdbProvider : MainAPI() {
             duration = runtime
             score = Score.from10(voteAverage)
             addTrailer(videos.toTrailers())
-            recommendations = (this@toLoadResponse.recommendations
-                ?: this@toLoadResponse.similar)?.results?.map { it.toSearchResponse() }
+            recommendations = (this@toLoadResponse.recommendations?.results?.takeIf { it.isNotEmpty() }
+                ?: this@toLoadResponse.similar?.results)?.map { it.toSearchResponse() }
             addActors(credits?.cast?.toList().toActors())
             contentRating = releaseDates?.results
                 ?.firstOrNull { it.country == "US" }
@@ -450,7 +458,7 @@ open class TmdbProvider : MainAPI() {
     override suspend fun load(url: String): LoadResponse? {
         // https://www.themoviedb.org/movie/7445-brothers
         // https://www.themoviedb.org/tv/71914-the-wheel-of-time
-        val idRegex = Regex("""themoviedb\.org/(.*)/(\d+)""")
+        val idRegex = Regex("""themoviedb\.org/([^/]+)/(\d+)""")
         val found = idRegex.find(url)
 
         val isTvSeries = found?.groupValues?.getOrNull(1).equals("tv", ignoreCase = true)

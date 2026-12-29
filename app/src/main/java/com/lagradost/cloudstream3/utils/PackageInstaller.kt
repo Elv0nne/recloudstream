@@ -18,17 +18,39 @@ import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.services.PackageInstallerService
 import com.lagradost.cloudstream3.utils.Coroutines.main
 import java.io.InputStream
+import java.util.concurrent.atomic.AtomicBoolean
 
 const val INSTALL_ACTION = "ApkInstaller.INSTALL_ACTION"
 
 class ApkInstaller(private val service: PackageInstallerService) {
 
     companion object {
+        private val delayedInstallerLock = Any()
+
         /**
          * Used for postponed installations
          **/
+        @Volatile
         var delayedInstaller: DelayedInstaller? = null
+            private set
         private const val TAG = "ApkInstaller"
+
+        internal fun replaceDelayedInstaller(newInstaller: DelayedInstaller) {
+            val previous = synchronized(delayedInstallerLock) {
+                val old = delayedInstaller
+                delayedInstaller = newInstaller
+                old
+            }
+            previous?.discard()
+        }
+
+        internal fun clearDelayedInstallerIfSame(target: DelayedInstaller) {
+            synchronized(delayedInstallerLock) {
+                if (delayedInstaller === target) {
+                    delayedInstaller = null
+                }
+            }
+        }
 
         internal fun computeDownloadProgress(bytesRead: Long, totalSize: Long): Float? {
             if (totalSize <= 0L) return null
@@ -36,25 +58,36 @@ class ApkInstaller(private val service: PackageInstallerService) {
         }
     }
 
-    inner class DelayedInstaller(
+    class DelayedInstaller(
         private val session: PackageInstaller.Session,
         private val intent: IntentSender
     ) {
+        private val consumed = AtomicBoolean(false)
+
         fun startInstallation(): Boolean {
+            if (!consumed.compareAndSet(false, true)) return false
+            clearDelayedInstallerIfSame(this)
             return try {
                 session.commit(intent)
                 true
             } catch (e: Exception) {
                 logError(e)
+                safe { session.abandon() }
                 false
             } finally {
                 safe { session.close() }
-                delayedInstaller = null
             }
+        }
+
+        internal fun discard() {
+            if (!consumed.compareAndSet(false, true)) return
+            clearDelayedInstallerIfSame(this)
+            safe { session.abandon() }
+            safe { session.close() }
         }
     }
 
-    private var isReceiverRegistered = false
+    private val isReceiverRegistered = AtomicBoolean(false)
     private val packageInstaller = service.packageManager.packageInstaller
 
     enum class InstallProgressStatus {
@@ -73,8 +106,10 @@ class ApkInstaller(private val service: PackageInstallerService) {
             )) {
                 PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                     val userAction = intent.getSafeParcelableExtra<Intent>(Intent.EXTRA_INTENT)
-                    userAction?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    context.startActivity(userAction)
+                    userAction?.let {
+                        it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        context.startActivity(it)
+                    }
                 }
             }
         }
@@ -140,7 +175,9 @@ class ApkInstaller(private val service: PackageInstallerService) {
                 context.packageManager.canRequestPackageInstalls()
             ) {
                 // Save for later installation since it's more jarring to have the app exit abruptly
-                delayedInstaller = DelayedInstaller(openedSession, intentSender)
+                replaceDelayedInstaller(DelayedInstaller(openedSession, intentSender))
+                session = null
+                activeSession = null
                 main {
                     // Use real toast since it should show even if app is exited
                     Toast.makeText(context, R.string.delayed_update_notice, Toast.LENGTH_LONG)
@@ -149,7 +186,9 @@ class ApkInstaller(private val service: PackageInstallerService) {
             } else {
                 installProgressStatus.invoke(InstallProgressStatus.Installing)
                 openedSession.commit(intentSender)
-                openedSession.close()
+                activeSession = null
+                session = null
+                safe { openedSession.close() }
             }
         } catch (e: Exception) {
             logError(e)
@@ -170,25 +209,28 @@ class ApkInstaller(private val service: PackageInstallerService) {
     }
 
     private fun registerInstallActionReceiver() {
-        if (!isReceiverRegistered) {
+        if (isReceiverRegistered.compareAndSet(false, true)) {
             val intentFilter = IntentFilter().apply {
                 addAction(INSTALL_ACTION)
             }
             Log.d(TAG, "Registering install action event receiver")
-            service.applicationContext.registerBroadcastReceiver(installActionReceiver, intentFilter)
-            isReceiverRegistered = true
+            try {
+                service.applicationContext.registerBroadcastReceiver(installActionReceiver, intentFilter)
+            } catch (e: Exception) {
+                isReceiverRegistered.set(false)
+                throw e
+            }
         }
     }
 
     fun unregisterInstallActionReceiver() {
-        if (isReceiverRegistered) {
+        if (isReceiverRegistered.compareAndSet(true, false)) {
             Log.d(TAG, "Unregistering install action event receiver")
             try {
                 service.applicationContext.unregisterReceiver(installActionReceiver)
             } catch (e: Exception) {
                 logError(e)
             }
-            isReceiverRegistered = false
         }
     }
 }

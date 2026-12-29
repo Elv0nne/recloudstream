@@ -58,46 +58,59 @@ class LogcatBinaryParser(
         val firstByte = input.read()
         if (firstByte == -1) return@withContext null
 
-        // Read v1 header
-        buffer.writeByte(firstByte.toByte())
-        buffer.write(source = source, byteCount = 19)
+        try {
+            // Read v1 header
+            buffer.writeByte(firstByte.toByte())
+            buffer.write(source = source, byteCount = 19)
 
-        val len = buffer.readUShortLe().toInt()
-        val headerSize = buffer.readUShortLe().toInt()
-        val pid = buffer.readIntLe()
-        val tid = buffer.readIntLe()
-        val sec = buffer.readIntLe()
-        val nsec = buffer.readIntLe()
+            val len = buffer.readUShortLe().toInt()
+            val headerSize = buffer.readUShortLe().toInt()
+            val pid = buffer.readIntLe()
+            val tid = buffer.readIntLe()
+            val sec = buffer.readIntLe()
+            val nsec = buffer.readIntLe()
 
-        // Read additional header fields
-        buffer.write(source = source, byteCount = headerSize - 20L)
+            // Read additional header fields
+            val additionalHeaderBytes = (headerSize - 20).coerceAtLeast(0)
+            if (additionalHeaderBytes > 0) {
+                buffer.write(source = source, byteCount = additionalHeaderBytes.toLong())
+                buffer.readByteArray(byteCount = additionalHeaderBytes)
+            }
 
-        val additionalHeaderBytes = (headerSize - 20).coerceAtLeast(0)
-        buffer.readByteArray(byteCount = additionalHeaderBytes)
+            // Read payload
+            if (len <= 0) {
+                return@withContext LogcatItem(
+                    sec = sec,
+                    nsec = nsec,
+                    priority = 0,
+                    pid = pid,
+                    tid = tid,
+                    tag = "",
+                    message = "",
+                )
+            }
+            buffer.write(source = source, byteCount = len.toLong())
 
-        // Read payload
-        buffer.write(source = source, byteCount = len.toLong())
+            val priority = buffer.readByte()
 
-        val priority = buffer.readByte()
+            val payload = buffer.readString()
+            val texts = payload.split('\u0000', limit = 2)
+            val tag = texts.getOrNull(0).orEmpty()
+            val message = texts.getOrNull(1).orEmpty().removeSuffix("\u0000").trim()
 
-        val payload = buffer.readString()
-        val texts = payload.split('\u0000', limit = 2)
-        val tag = texts.getOrNull(0).orEmpty()
-        val message = texts.getOrNull(1).orEmpty().removeSuffix("\u0000").trim()
-
-        // Clear buffer
-        buffer.clear()
-
-        // Convert raw values to item
-        LogcatItem(
-            sec = sec,
-            nsec = nsec,
-            priority = priority,
-            pid = pid,
-            tid = tid,
-            tag = tag,
-            message = message,
-        )
+            // Convert raw values to item
+            LogcatItem(
+                sec = sec,
+                nsec = nsec,
+                priority = priority,
+                pid = pid,
+                tid = tid,
+                tag = tag,
+                message = message,
+            )
+        } finally {
+            buffer.clear()
+        }
     }
 
     private fun LogcatItem(

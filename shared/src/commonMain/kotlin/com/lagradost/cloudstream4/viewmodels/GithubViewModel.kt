@@ -12,6 +12,7 @@ import com.lagradost.cloudstream4.state.SingleActiveQuery
 import com.lagradost.cloudstream4.state.StateContainer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -167,6 +168,11 @@ class GithubViewModel(
     ActionHandler<GithubAction> {
     private val updateDispatcher = SingleActiveQuery(Dispatchers.IO)
 
+    override fun onCleared() {
+        super.onCleared()
+        updateDispatcher.cancelNow()
+    }
+
     override fun onAction(action: GithubAction) {
         when (action) {
             GithubAction.SearchForUpdate -> {
@@ -211,6 +217,11 @@ class GithubViewModel(
         updateDispatcher.launch {
             try {
                 block()
+            } catch (e: TimeoutCancellationException) {
+                if (!isActive) throw e
+                updateState {
+                    copy(dialog = dialog?.copy(state = GithubUpdateDialogState.Error(e)))
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {

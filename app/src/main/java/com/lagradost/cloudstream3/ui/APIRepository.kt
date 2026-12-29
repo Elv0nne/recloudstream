@@ -19,9 +19,13 @@ import com.lagradost.cloudstream3.mvvm.safeApiCall
 import com.lagradost.cloudstream3.newSearchResponseList
 import com.lagradost.cloudstream3.utils.Coroutines.atomicListOf
 import com.lagradost.cloudstream3.utils.ExtractorLink
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withTimeout
 
 class APIRepository(val api: MainAPI) {
@@ -59,7 +63,12 @@ class APIRepository(val api: MainAPI) {
 
         init {
             afterPluginsLoadedEvent += { forceReload ->
-                if (forceReload) cache.clear()
+                if (forceReload) {
+                    cache.withLock {
+                        cache.clear()
+                        cacheIndex = 0
+                    }
+                }
             }
         }
 
@@ -105,7 +114,7 @@ class APIRepository(val api: MainAPI) {
                     val add = SavedLoadResponse(unixTime, response, lookingForHash)
 
                     cache.withLock {
-                        if (cache.size > CACHE_SIZE) {
+                        if (cache.size >= CACHE_SIZE) {
                             cache[cacheIndex] = add // rolling cache
                             cacheIndex = (cacheIndex + 1) % CACHE_SIZE
                         } else {
@@ -176,7 +185,7 @@ class APIRepository(val api: MainAPI) {
                             )
                         }
                     } else {
-                        with(CoroutineScope(coroutineContext)) {
+                        coroutineScope {
                             api.mainPage.map { data ->
                                 async {
                                     api.getMainPage(
@@ -209,6 +218,12 @@ class APIRepository(val api: MainAPI) {
             withTimeout(getTimeout(api.loadLinksTimeoutMs)) {
                 api.loadLinks(data, isCasting, subtitleCallback, callback)
             }
+        } catch (e: TimeoutCancellationException) {
+            if (!currentCoroutineContext().isActive) throw e
+            logError(e)
+            return false
+        } catch (e: CancellationException) {
+            throw e
         } catch (throwable: Throwable) {
             logError(throwable)
             return false

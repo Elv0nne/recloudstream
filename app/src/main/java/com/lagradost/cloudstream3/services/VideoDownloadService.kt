@@ -5,13 +5,14 @@ import android.os.IBinder
 import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /** Handle notification actions such as pause/resume downloads */
 class VideoDownloadService : Service() {
 
-    private val downloadScope = CoroutineScope(Dispatchers.Default)
+    private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     override fun onBind(intent: Intent?): IBinder? {
         return null

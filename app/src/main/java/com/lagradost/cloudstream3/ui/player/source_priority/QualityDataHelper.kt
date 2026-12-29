@@ -12,9 +12,7 @@ import com.lagradost.cloudstream3.utils.txt
 import com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.Qualities
-import java.util.EnumMap
 import java.util.concurrent.ConcurrentHashMap
-import kotlin.also
 import kotlin.math.abs
 
 object QualityDataHelper {
@@ -58,19 +56,30 @@ object QualityDataHelper {
     )
 
 
-    // Map profile and name to priority
-    val sourcePriorityCache: ConcurrentHashMap<Int, HashMap<String, Int>> = ConcurrentHashMap()
+    // Map (account, profile) and name to priority
+    private val sourcePriorityCache: ConcurrentHashMap<Pair<String, Int>, ConcurrentHashMap<String, Int>> =
+        ConcurrentHashMap()
+
+    private fun <K : Any, V : Any> getOrCreateInnerMap(
+        outer: ConcurrentHashMap<Pair<String, Int>, ConcurrentHashMap<K, V>>,
+        key: Pair<String, Int>,
+    ): ConcurrentHashMap<K, V> {
+        outer[key]?.let { return it }
+        val fresh = ConcurrentHashMap<K, V>()
+        return outer.putIfAbsent(key, fresh) ?: fresh
+    }
 
     fun getSourcePriority(profile: Int, name: String?): Int {
         if (name == null) return DEFAULT_SOURCE_PRIORITY
 
-        return sourcePriorityCache[profile]?.get(name) ?: (getKey<Int>(
-            "$currentAccount/$VIDEO_SOURCE_PRIORITY/$profile",
+        val account = currentAccount
+        val profileCache = getOrCreateInnerMap(sourcePriorityCache, account to profile)
+        return profileCache[name] ?: (getKey<Int>(
+            "$account/$VIDEO_SOURCE_PRIORITY/$profile",
             name,
             DEFAULT_SOURCE_PRIORITY
         ) ?: DEFAULT_SOURCE_PRIORITY).also {
-            sourcePriorityCache.getOrPut(profile) { hashMapOf() }
-            sourcePriorityCache[profile]?.set(name, it)
+            profileCache[name] = it
         }
     }
 
@@ -82,7 +91,8 @@ object QualityDataHelper {
     }
 
     fun setSourcePriority(profile: Int, name: String, priority: Int) {
-        val folder = "$currentAccount/$VIDEO_SOURCE_PRIORITY/$profile"
+        val account = currentAccount
+        val folder = "$account/$VIDEO_SOURCE_PRIORITY/$profile"
         // Prevent unnecessary keys
         if (priority == DEFAULT_SOURCE_PRIORITY) {
             removeKey(folder, name)
@@ -90,7 +100,7 @@ object QualityDataHelper {
             setKey(folder, name, priority)
         }
 
-        sourcePriorityCache[profile]?.set(name, priority)
+        sourcePriorityCache[account to profile]?.set(name, priority)
     }
 
     fun setProfileName(profile: Int, name: String?) {
@@ -107,26 +117,30 @@ object QualityDataHelper {
             ?: txt(R.string.profile_number, profile)
     }
 
-    // Map profile and quality to priority
-    val qualityPriorityCache: ConcurrentHashMap<Int, EnumMap<Qualities, Int>> = ConcurrentHashMap()
+    // Map (account, profile) and quality to priority
+    private val qualityPriorityCache: ConcurrentHashMap<Pair<String, Int>, ConcurrentHashMap<Qualities, Int>> =
+        ConcurrentHashMap()
+
     fun getQualityPriority(profile: Int, quality: Qualities): Int {
-        return qualityPriorityCache[profile]?.get(quality) ?: (getKey<Int>(
-            "$currentAccount/$VIDEO_QUALITY_PRIORITY/$profile",
+        val account = currentAccount
+        val profileCache = getOrCreateInnerMap(qualityPriorityCache, account to profile)
+        return profileCache[quality] ?: (getKey<Int>(
+            "$account/$VIDEO_QUALITY_PRIORITY/$profile",
             quality.value.toString(),
             quality.defaultPriority
         )?.also {
-            qualityPriorityCache.getOrPut(profile) { EnumMap(Qualities::class.java) }
-            qualityPriorityCache[profile]?.set(quality, it)
+            profileCache[quality] = it
         }) ?: quality.defaultPriority
     }
 
     fun setQualityPriority(profile: Int, quality: Qualities, priority: Int) {
+        val account = currentAccount
         setKey(
-            "$currentAccount/$VIDEO_QUALITY_PRIORITY/$profile",
+            "$account/$VIDEO_QUALITY_PRIORITY/$profile",
             quality.value.toString(),
             priority
         )
-        qualityPriorityCache[profile]?.set(quality, priority)
+        qualityPriorityCache[account to profile]?.set(quality, priority)
     }
 
     fun <T> setProfileSetting(profile: Int, setting: ProfileSettings<T>, value: T) {

@@ -11,6 +11,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.text.SpannableStringBuilder
 import android.util.Log
 import android.util.Rational
 import android.widget.FrameLayout
@@ -1381,10 +1382,8 @@ class CS3IPlayer : IPlayer {
                             }
                         }
 
-                    val style = CustomDecoder.style
                     // Reuse across cue callbacks to avoid GC spikes during dense/animated subtitles
-                    val cueTextSet = HashSet<CharSequence>()
-                    val cueBuffer = StringBuilder()
+                    val cueTextSet = HashSet<String>()
                     // Custom TextOutput to apply cue styling and rules to all subtitles
                     val customTextOutput = TextOutput { cue ->
                         val rawCues = cue.cues
@@ -1392,6 +1391,7 @@ class CS3IPlayer : IPlayer {
                             subtitleHelper.subtitleView?.setCues(emptyList())
                             return@TextOutput
                         }
+                        val style = CustomDecoder.style
                         // Do not remove filterNotNull as Java typesystem is fucked
                         val (bitmapCues, textCues) = rawCues.toList()
                             .partition { it.bitmap != null }
@@ -1411,8 +1411,8 @@ class CS3IPlayer : IPlayer {
                             it.lineAnchor to it.position.times(1000.0f).toInt()
                         }.mapNotNull { (_, entries) ->
                             cueTextSet.clear()
-                            cueBuffer.clear()
-                            var count = 0
+                            var firstText: CharSequence? = null
+                            var cueBuffer: SpannableStringBuilder? = null
                             for (x in entries) {
                                 // Only allow non null text, otherwise we might have "a\n\nb"
                                 val text = x.text ?: continue
@@ -1420,16 +1420,22 @@ class CS3IPlayer : IPlayer {
                                 // Prevent duplicate entries, this often happens when the subtitle file
                                 // uses multiple text lines as outlines. Most commonly found in fansubs
                                 // with fancy subtitle styling.
-                                if (!cueTextSet.add(text)) {
+                                if (!cueTextSet.add(text.toString())) {
                                     continue
                                 }
-                                if (++count > 1) cueBuffer.append('\n')
-
                                 // Trim to avoid weird formatting if the last line ends with a newline
-                                cueBuffer.append(text.trim())
+                                val trimmed = text.trim()
+                                if (firstText == null) {
+                                    firstText = trimmed
+                                } else {
+                                    if (cueBuffer == null) {
+                                        cueBuffer = SpannableStringBuilder(firstText)
+                                    }
+                                    cueBuffer.append('\n').append(trimmed)
+                                }
                             }
 
-                            val combinedCueText = cueBuffer.toString()
+                            val combinedCueText: CharSequence = cueBuffer ?: firstText ?: ""
 
                             // Use the style of the first entry as the base
                             entries

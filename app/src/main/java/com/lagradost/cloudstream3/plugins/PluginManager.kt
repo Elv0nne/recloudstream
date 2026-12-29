@@ -949,7 +949,8 @@ object PluginManager {
 
             val notification = builder.build()
             // notificationId is a unique int for each notification that you must define
-            if (ActivityCompat.checkSelfPermission(
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ActivityCompat.checkSelfPermission(
                     context,
                     Manifest.permission.POST_NOTIFICATIONS
                 ) == PackageManager.PERMISSION_GRANTED

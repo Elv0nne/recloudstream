@@ -3,7 +3,7 @@ package com.lagradost.cloudstream3.utils
 class Event<T> {
     private val observers = mutableSetOf<(T) -> Unit>()
 
-    val size: Int get() = observers.size
+    val size: Int get() = synchronized(observers) { observers.size }
 
     operator fun plusAssign(observer: (T) -> Unit) {
         synchronized(observers) {
@@ -18,9 +18,9 @@ class Event<T> {
     }
 
     operator fun invoke(value: T) {
-        synchronized(observers) {
-            for (observer in observers)
-                observer(value)
+        val snapshot = synchronized(observers) { observers.toList() }
+        for (observer in snapshot) {
+            observer(value)
         }
     }
 }
@@ -28,7 +28,7 @@ class Event<T> {
 class EmptyEvent {
     private val observers = mutableSetOf<Runnable>()
 
-    val size: Int get() = observers.size
+    val size: Int get() = synchronized(observers) { observers.size }
 
     operator fun plusAssign(observer: Runnable) {
         synchronized(observers) {
@@ -43,9 +43,9 @@ class EmptyEvent {
     }
 
     operator fun invoke() {
-        synchronized(observers) {
-            for (observer in observers)
-                observer.run()
+        val snapshot = synchronized(observers) { observers.toList() }
+        for (observer in snapshot) {
+            observer.run()
         }
     }
 }

@@ -25,6 +25,7 @@ import com.lagradost.cloudstream3.utils.Coroutines.main
 import com.lagradost.cloudstream3.utils.Coroutines.runOnMainThread
 import com.lagradost.cloudstream3.utils.Levenshtein
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The boolean signifies if the plugin list should be scrolled to the top, used for searching.
@@ -60,7 +61,7 @@ class PluginsViewModel : ViewModel() {
     private var currentQuery: String? = null
 
     companion object {
-        private val repositoryCache: MutableMap<String, List<PluginWrapper>> = mutableMapOf()
+        private val repositoryCache: MutableMap<String, List<PluginWrapper>> = ConcurrentHashMap()
         const val TAG = "PLG"
 
         private fun isDownloaded(

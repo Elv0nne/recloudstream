@@ -2,6 +2,7 @@ package com.lagradost.cloudstream3.ui.player
 
 import android.content.Context
 import android.text.Layout
+import android.text.SpannableStringBuilder
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.Format
@@ -67,6 +68,7 @@ class CustomDecoder(
         const val SSA_ALIGNMENT_TOP_RIGHT = 9
 
         /** Subtitle offset in milliseconds */
+        @Volatile
         var subtitleOffset: Long = 0
         private const val UTF_8 = "UTF-8"
         private const val TAG = "CustomDecoder"
@@ -146,17 +148,28 @@ class CustomDecoder(
          * ```
          */
         fun Cue.Builder.fixSubtitleAlignment(): Cue.Builder {
-            var trimmed = text?.trim() ?: return this
+            val currentText = text ?: return this
+            val trimmed = currentText.trim()
+            val matches = locationRegex.findAll(trimmed).toList()
+            if (matches.isEmpty()) {
+                if (trimmed !== currentText) {
+                    setText(trimmed)
+                }
+                return this
+            }
             // https://github.com/androidx/media/blob/main/libraries/extractor/src/main/java/androidx/media3/extractor/text/ssa/SsaStyle.java
             // exoplayer can already parse this, however for eg webvtt it fails
-            locationRegex.find(trimmed)?.groupValues?.get(1)?.toIntOrNull()?.let { alignment ->
+            matches.first().groupValues.getOrNull(1)?.toIntOrNull()?.let { alignment ->
                 // toLineAnchor
                 this.setSubtitleAlignment(alignment)
             }
 
-            // remove all matches, so we do not display \anx
-            trimmed = trimmed.replace(locationRegex, "")
-            setText(trimmed)
+            // remove all matches while preserving Spanned styling (italics, bold, color)
+            val builder = SpannableStringBuilder(trimmed)
+            for (match in matches.asReversed()) {
+                builder.delete(match.range.first, match.range.last + 1)
+            }
+            setText(builder)
             return this
         }
 
@@ -303,12 +316,14 @@ class CustomDecoder(
                 CuesWithTiming(cue.cues, cue.startTimeUs, cue.durationUs)
 
             // Do not apply the offset to the currentSubtitleCues as those are then used for sync subs
-            currentSubtitleCues.add(
-                SubtitleCue(
-                    newCue.startTimeUs / 1000,
-                    newCue.durationUs / 1000,
-                    newCue.cues.map { it.text.toString() })
-            )
+            synchronized(currentSubtitleCues) {
+                currentSubtitleCues.add(
+                    SubtitleCue(
+                        newCue.startTimeUs / 1000,
+                        newCue.durationUs / 1000,
+                        newCue.cues.mapNotNull { it.text?.toString() })
+                )
+            }
 
             // offset timing for the final
             val updatedCues =
@@ -396,7 +411,9 @@ class CustomDecoder(
     }
 
     override fun reset() {
-        currentSubtitleCues.clear()
+        synchronized(currentSubtitleCues) {
+            currentSubtitleCues.clear()
+        }
         super.reset()
     }
 }
@@ -427,7 +444,10 @@ class CustomSubtitleDecoderFactory(
     private var latestDecoder: WeakReference<CustomDecoder>? = null
 
     fun getSubtitleCues(): List<SubtitleCue>? {
-        return latestDecoder?.get()?.currentSubtitleCues
+        val decoder = latestDecoder?.get() ?: return null
+        return synchronized(decoder.currentSubtitleCues) {
+            decoder.currentSubtitleCues.toList()
+        }
     }
 
     /**

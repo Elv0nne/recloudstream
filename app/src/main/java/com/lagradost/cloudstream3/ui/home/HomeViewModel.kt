@@ -55,6 +55,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import java.util.EnumSet
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
 class HomeViewModel : ViewModel() {
@@ -146,7 +147,7 @@ class HomeViewModel : ViewModel() {
     private val _resumeWatching = MutableLiveData<List<SearchResponse>>()
     private val _preview = MutableLiveData<Resource<Pair<Boolean, List<LoadResponse>>>>()
     private val previewResponses = CopyOnWriteArrayList<LoadResponse>()
-    private val previewResponsesAdded = mutableSetOf<String>()
+    private val previewResponsesAdded: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     val resumeWatching: LiveData<List<SearchResponse>> = _resumeWatching
     val preview: LiveData<Resource<Pair<Boolean, List<LoadResponse>>>> = _preview
@@ -229,49 +230,53 @@ class HomeViewModel : ViewModel() {
         MutableLiveData<Resource<Map<String, ExpandableHomepageList>>>(Resource.Loading())
     val page: LiveData<Resource<Map<String, ExpandableHomepageList>>> = _page
 
-    val lock: MutableSet<String> = mutableSetOf()
+    val lock: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     suspend fun expandAndReturn(name: String): ExpandableHomepageList? {
-        if (lock.contains(name)) return null
-        lock += name
+        if (!lock.add(name)) return null
 
-        repo?.apply {
-            waitForHomeDelay()
+        try {
+            repo?.apply {
+                waitForHomeDelay()
 
-            expandable[name]?.let { current ->
-                debugAssert({ !current.hasNext }) {
-                    "Expand called when not needed"
-                }
+                expandable[name]?.let { current ->
+                    debugAssert({ !current.hasNext }) {
+                        "Expand called when not needed"
+                    }
 
-                val nextPage = current.currentPage + 1
-                val next = getMainPage(nextPage, mainPage.indexOfFirst { it.name == name })
-                if (next is Resource.Success) {
-                    next.value.filterNotNull().forEach { main ->
-                        main.items.forEach { newList ->
-                            val key = newList.name
-                            expandable[key]?.apply {
-                                hasNext = main.hasNext
-                                currentPage = nextPage
+                    val nextPage = current.currentPage + 1
+                    val next = getMainPage(nextPage, mainPage.indexOfFirst { it.name == name })
+                    if (next is Resource.Success) {
+                        next.value.filterNotNull().forEach { main ->
+                            main.items.forEach { newList ->
+                                val key = newList.name
+                                expandable[key]?.apply {
+                                    hasNext = main.hasNext
+                                    currentPage = nextPage
 
-                                debugWarning({ newList.list.any { outer -> this.list.list.any { it.url == outer.url } } }) {
-                                    "Expanded contained an item that was previously already in the list\n${list.name} = ${this.list.list}\n${newList.name} = ${newList.list}"
+                                    debugWarning({ newList.list.any { outer -> this.list.list.any { it.url == outer.url } } }) {
+                                        "Expanded contained an item that was previously already in the list\n${list.name} = ${this.list.list}\n${newList.name} = ${newList.list}"
+                                    }
+
+                                    val existingUrls = this.list.list.mapTo(HashSet()) { it.url }
+                                    val uniqueNewItems = newList.list.filter { existingUrls.add(it.url) }
+                                    if (uniqueNewItems.isNotEmpty()) {
+                                        this.list.list += uniqueNewItems
+                                    }
+                                } ?: debugWarning {
+                                    "Expanded an item not in main load named $key, current list is ${expandable.keys}"
                                 }
-
-                                this.list.list += newList.list
-                                this.list.list.distinctBy { it.url } // just to be sure we are not adding the same shit for some reason
-                            } ?: debugWarning {
-                                "Expanded an item not in main load named $key, current list is ${expandable.keys}"
                             }
                         }
+                    } else {
+                        current.hasNext = false
                     }
-                } else {
-                    current.hasNext = false
                 }
+                _page.postValue(Resource.Success(expandable))
             }
-            _page.postValue(Resource.Success(expandable))
+        } finally {
+            lock -= name
         }
-
-        lock -= name
 
         return expandable[name]
     }

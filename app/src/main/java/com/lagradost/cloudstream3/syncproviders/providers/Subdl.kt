@@ -12,6 +12,7 @@ import com.lagradost.cloudstream3.syncproviders.AuthToken
 import com.lagradost.cloudstream3.syncproviders.AuthUser
 import com.lagradost.cloudstream3.syncproviders.SubtitleAPI
 import com.lagradost.cloudstream3.TvType
+import com.lagradost.cloudstream3.utils.StringUtils.encodeUrl
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -63,7 +64,7 @@ class SubDlApi : SubtitleAPI() {
     ): List<AbstractSubtitleEntities.SubtitleEntity>? {
         if (auth == null) return null
         val apiKey = auth.token.accessToken ?: return null
-        val queryText = query.query
+        val queryText = query.query.encodeUrl()
         val epNum = query.epNumber ?: 0
         val seasonNum = query.seasonNumber ?: 0
         val yearNum = query.year ?: 0

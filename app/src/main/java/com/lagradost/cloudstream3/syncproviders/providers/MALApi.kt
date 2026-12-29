@@ -21,12 +21,16 @@ import com.lagradost.cloudstream3.ui.SyncWatchType
 import com.lagradost.cloudstream3.ui.library.ListSorting
 import com.lagradost.cloudstream3.utils.AppUtils.parseJson
 import com.lagradost.cloudstream3.utils.AppUtils.toJson
+import com.lagradost.cloudstream3.utils.StringUtils.encodeUrl
 import com.lagradost.cloudstream3.utils.txt
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.text.SimpleDateFormat
 import java.time.Instant
-import java.time.format.DateTimeFormatter
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.YearMonth
+import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
 
@@ -104,7 +108,7 @@ class MALApi : SyncAPI() {
 
     override suspend fun search(auth: AuthData?, query: String): List<SyncAPI.SyncSearchResult>? {
         val auth = auth?.token?.accessToken ?: return null
-        val url = "$apiUrl/v2/anime?q=$query&limit=$MAL_MAX_SEARCH_LIMIT"
+        val url = "$apiUrl/v2/anime?q=${query.encodeUrl()}&limit=$MAL_MAX_SEARCH_LIMIT"
         val res = app.get(
             url, headers = mapOf(
                 "Authorization" to "Bearer $auth",
@@ -123,7 +127,7 @@ class MALApi : SyncAPI() {
     }
 
     override fun urlToId(url: String): String? =
-        Regex("""/anime/((.*)/|(.*))""").find(url)!!.groupValues.first()
+        Regex("""/anime/(\d+)""").find(url)?.groupValues?.getOrNull(1)
 
     override suspend fun updateStatus(
         auth: AuthData?,
@@ -220,7 +224,7 @@ class MALApi : SyncAPI() {
 
     private fun parseDate(string: String?): Long? {
         return try {
-            SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).parse(string ?: return null)?.time
+            SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).parse(string ?: return null)?.time
         } catch (_: Exception) {
             null
         }
@@ -341,12 +345,20 @@ class MALApi : SyncAPI() {
         }
 
         private fun parseDateLong(string: String?): Long? {
+            if (string.isNullOrBlank()) return null
             return try {
-                SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", Locale.getDefault()).parse(
-                    string ?: return null
-                )?.time?.div(1000)
+                OffsetDateTime.parse(string).toEpochSecond()
             } catch (_: Exception) {
-                null
+                try {
+                    Instant.parse(string).epochSecond
+                } catch (_: Exception) {
+                    try {
+                        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", Locale.ROOT)
+                            .parse(string)?.time?.div(1000)
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
             }
         }
     }
@@ -363,12 +375,13 @@ class MALApi : SyncAPI() {
     }
 
     override suspend fun refreshToken(token: AuthToken): AuthToken? {
+        val refreshToken = token.refreshToken ?: return null
         val res = app.post(
             "$mainUrl/v1/oauth2/token",
             data = mapOf(
                 "client_id" to key,
                 "grant_type" to "refresh_token",
-                "refresh_token" to token.refreshToken!!,
+                "refresh_token" to refreshToken,
             )
         ).parsed<ResponseToken>()
         return AuthToken(
@@ -449,15 +462,17 @@ class MALApi : SyncAPI() {
                 null,
                 null,
                 plot = this.node.synopsis,
-                releaseDate = if (this.node.startDate == null) null else try {
-                    Date.from(
-                        Instant.from(
-                            DateTimeFormatter.ofPattern(if (this.node.startDate.length == 4) "yyyy" else if (this.node.startDate.length == 7) "yyyy-MM" else "yyyy-MM-dd")
-                                .parse(this.node.startDate)
-                        )
-                    )
-                } catch (_: RuntimeException) {
-                    null
+                releaseDate = this.node.startDate?.let { startDate ->
+                    try {
+                        val localDate = when (startDate.length) {
+                            4 -> LocalDate.of(startDate.toInt(), 1, 1)
+                            7 -> YearMonth.parse(startDate).atDay(1)
+                            else -> LocalDate.parse(startDate)
+                        }
+                        Date.from(localDate.atStartOfDay(ZoneId.systemDefault()).toInstant())
+                    } catch (_: RuntimeException) {
+                        null
+                    }
                 }
             )
         }
@@ -522,13 +537,13 @@ class MALApi : SyncAPI() {
     }
 
     private suspend fun getMalAnimeListSmart(auth: AuthData): Array<Data>? {
-        return if (requireLibraryRefresh) {
-            val list = getMalAnimeList(auth.token)
-            setKey(MAL_CACHED_LIST, auth.user.id.toString(), list)
-            list
-        } else {
-            getKey<Array<Data>>(MAL_CACHED_LIST, auth.user.id.toString()) as? Array<Data>
+        if (!requireLibraryRefresh) {
+            val cached = getKey<Array<Data>>(MAL_CACHED_LIST, auth.user.id.toString()) as? Array<Data>
+            if (cached != null) return cached
         }
+        val list = getMalAnimeList(auth.token)
+        setKey(MAL_CACHED_LIST, auth.user.id.toString(), list)
+        return list
     }
 
     private suspend fun getMalAnimeList(token: AuthToken): Array<Data> {

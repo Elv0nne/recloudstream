@@ -186,6 +186,7 @@ private inline fun updateColorFromPosition(
     radius: Float,
     onResult: (hue: Float, saturation: Float) -> Unit
 ) {
+    if (radius <= 0f) return
     val offset = position - center
 
     val degrees = atan2(offset.y, offset.x) * RAD_TO_DEG

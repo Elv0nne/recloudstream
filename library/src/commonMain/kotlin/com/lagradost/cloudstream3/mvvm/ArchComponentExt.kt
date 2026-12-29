@@ -56,12 +56,10 @@ sealed class Resource<out T> {
 
     companion object {
         fun <T> fromResult(result: Result<T>) : Resource<T> {
-            val value = result.getOrNull()
-            return if (value != null) {
-                Success(value)
-            } else {
-                throwAbleToResource(result.exceptionOrNull() ?: Exception("this should not be possible"))
-            }
+            return result.fold(
+                onSuccess = { Success(it) },
+                onFailure = { throwAbleToResource(it) }
+            )
         }
     }
 }
@@ -103,6 +101,10 @@ fun <T> safe(apiCall: () -> T): T? {
 suspend fun <T> safeAsync(apiCall: suspend () -> T): T? {
     return try {
         apiCall.invoke()
+    } catch (e: TimeoutCancellationException) {
+        if (!currentCoroutineContext().isActive) throw e
+        logError(e)
+        return null
     } catch (e: CancellationException) {
         throw e
     } catch (throwable: Throwable) {
@@ -156,6 +158,9 @@ fun CoroutineScope.launchSafe(
     val obj: suspend CoroutineScope.() -> Unit = {
         try {
             block()
+        } catch (e: TimeoutCancellationException) {
+            if (!isActive) throw e
+            logError(e)
         } catch (e: CancellationException) {
             throw e
         } catch (throwable: Throwable) {

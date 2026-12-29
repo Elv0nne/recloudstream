@@ -63,11 +63,7 @@ value class HsvColor private constructor(val packedValue: ULong) {
     /**
      * Creates an HsvColor from the given hue, saturation, and value.
      */
-    constructor(hue: Float, saturation: Float, value: Float) : this(
-        ((hue * 100).toULong() and 0xFFFFu shl 40) or
-                ((saturation * 1000000).toULong() and 0xFFFFFu shl 20) or
-                ((value * 1000000).toULong() and 0xFFFFFu)
-    )
+    constructor(hue: Float, saturation: Float, value: Float) : this(pack(hue, saturation, value))
 
     /**
      * Converts the HSV color to a Color object.
@@ -111,6 +107,15 @@ value class HsvColor private constructor(val packedValue: ULong) {
             save = { it.packedValue.toLong() },
             restore = { HsvColor(it.toULong()) }
         )
+
+        private fun pack(hue: Float, saturation: Float, value: Float): ULong {
+            val safeHue = if (hue.isNaN()) 0f else hue.coerceIn(0f, 360f)
+            val safeSaturation = if (saturation.isNaN()) 0f else saturation.coerceIn(0f, 1f)
+            val safeValue = if (value.isNaN()) 0f else value.coerceIn(0f, 1f)
+            return ((safeHue * 100).toULong() and 0xFFFFu shl 40) or
+                    ((safeSaturation * 1000000).toULong() and 0xFFFFFu shl 20) or
+                    ((safeValue * 1000000).toULong() and 0xFFFFFu)
+        }
 
         private fun hsvToRgbComponent(n: Int, h: Float, s: Float, v: Float): Float {
             val k = (n.toFloat() + h / 60f) % 6f

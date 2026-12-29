@@ -23,6 +23,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.DigestException
@@ -46,7 +47,10 @@ object ApkUpdater : AppUpdater {
         val length = request.size
         val body = request.body
         body.use { body ->
-            val length = length ?: body.contentLength()
+            if (!request.isSuccessful) {
+                throw IOException("Failed to download update: HTTP ${request.code}")
+            }
+            val effectiveLength = (length ?: body.contentLength()).takeIf { it > 0L }
             val readStream = body.byteStream()
 
             when (settings.updates.apkInstaller.get()) {
@@ -54,14 +58,14 @@ object ApkUpdater : AppUpdater {
                     packageInstallerDownloader(
                         activity,
                         readStream,
-                        length,
+                        effectiveLength,
                         digest,
                         downloadProgress
                     )
                 }
 
                 else -> {
-                    legacyDownloader(activity, readStream, length, digest, downloadProgress)
+                    legacyDownloader(activity, readStream, effectiveLength, digest, downloadProgress)
                 }
             }
         }
@@ -87,6 +91,7 @@ object ApkUpdater : AppUpdater {
         downloadProgress: (Long, Long?) -> Unit,
     ) = withContext(Dispatchers.IO) {
         var sessionId: Int? = null
+        var session: PackageInstaller.Session? = null
         val packageInstaller = activity.packageManager.packageInstaller
         try {
             val installParams =
@@ -95,18 +100,20 @@ object ApkUpdater : AppUpdater {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 installParams.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
             }
-            if (length != null) {
-                installParams.setSize(length)
+            val validLength = length?.takeIf { it > 0L }
+            if (validLength != null) {
+                installParams.setSize(validLength)
             }
 
             sessionId = packageInstaller.createSession(installParams)
-            val session = packageInstaller.openSession(sessionId)
+            val openedSession = packageInstaller.openSession(sessionId)
+            session = openedSession
 
             // We do not need to buffer this because transfer has large writes
-            session.openWrite(activity.packageName, 0, length ?: -1L)
+            openedSession.openWrite(activity.packageName, 0, validLength ?: -1L)
                 .use { writeStream ->
-                    transfer(writeStream, readStream, length, downloadProgress, digest)
-                    session.fsync(writeStream)
+                    transfer(writeStream, readStream, validLength, downloadProgress, digest)
+                    openedSession.fsync(writeStream)
                 }
 
             val receiverIntent = Intent(activity, PackageInstallerStatusReceiver::class.java)
@@ -119,11 +126,14 @@ object ApkUpdater : AppUpdater {
                 PendingIntent.getBroadcast(activity, 0, receiverIntent, flags)
 
             // Avoid delayed updates, and just commit instantly
-            session.commit(receiverPendingIntent.intentSender)
-            session.close()
+            openedSession.commit(receiverPendingIntent.intentSender)
+            sessionId = null
+            session = null
+            safe { openedSession.close() }
         } catch (t: Throwable) {
-            sessionId?.let { sessionId ->
-                packageInstaller.abandonSession(sessionId)
+            safe { session?.close() }
+            sessionId?.let { id ->
+                safe { packageInstaller.abandonSession(id) }
             }
             throw t
         }
@@ -197,10 +207,12 @@ object ApkUpdater : AppUpdater {
             return false
         }
         try {
-            val fileDigest = calculateDigest(
-                digestAlgorithm = digest.algorithm,
-                readStream = file.inputStream()
-            )
+            val fileDigest = file.inputStream().use { stream ->
+                calculateDigest(
+                    digestAlgorithm = digest.algorithm,
+                    readStream = stream
+                )
+            }
             return fileDigest != null && digest.digest.contentEquals(fileDigest)
         } catch (_: Throwable) {
             // File not found/security/read issues, not very useful errors

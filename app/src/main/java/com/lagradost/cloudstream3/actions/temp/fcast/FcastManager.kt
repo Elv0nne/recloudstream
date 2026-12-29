@@ -15,6 +15,10 @@ class FcastManager {
 
     // Used for receiver
     private val registrationListenerTcp = DefaultRegistrationListener()
+    @Volatile
+    private var isReceiverRegistered = false
+    @Volatile
+    private var discoveryListener: NsdManager.DiscoveryListener? = null
     private fun getDeviceName(): String {
         return "${Build.MANUFACTURER}-${Build.MODEL}"
     }
@@ -24,6 +28,7 @@ class FcastManager {
      * @param registerReceiver If true will register the app as a compatible fcast receiver for discovery in other app
      */
     fun init(context: Context, registerReceiver: Boolean) = ioSafe {
+        stop()
         nsdManager = context.getSystemService(Context.NSD_SERVICE) as NsdManager
         val serviceType = "_fcast._tcp"
 
@@ -41,17 +46,27 @@ class FcastManager {
                 NsdManager.PROTOCOL_DNS_SD,
                 registrationListenerTcp
             )
+            isReceiverRegistered = true
         }
 
+        val listener = DefaultDiscoveryListener()
+        discoveryListener = listener
         nsdManager?.discoverServices(
             serviceType,
             NsdManager.PROTOCOL_DNS_SD,
-            DefaultDiscoveryListener()
+            listener
         )
     }
 
     fun stop() {
-        nsdManager?.unregisterService(registrationListenerTcp)
+        if (isReceiverRegistered) {
+            isReceiverRegistered = false
+            safe { nsdManager?.unregisterService(registrationListenerTcp) }
+        }
+        discoveryListener?.let { listener ->
+            discoveryListener = null
+            safe { nsdManager?.stopServiceDiscovery(listener) }
+        }
     }
 
     inner class DefaultDiscoveryListener : NsdManager.DiscoveryListener {
@@ -123,12 +138,13 @@ class FcastManager {
                             if (serviceInfo == null) return
 
                             synchronized(_currentDevices) {
+                                _currentDevices.removeAll { it.rawName == serviceInfo.serviceName }
                                 _currentDevices.add(PublicDeviceInfo(serviceInfo))
                             }
 
                             Log.d(
                                 tag,
-                                "Service found: ${serviceInfo.serviceName}, Net: ${serviceInfo.host.hostAddress}"
+                                "Service found: ${serviceInfo.serviceName}, Net: ${serviceInfo.host?.hostAddress}"
                             )
                         }
                     })
@@ -153,7 +169,8 @@ class FcastManager {
     companion object {
         const val APP_PREFIX = "CloudStream"
         private val _currentDevices: MutableList<PublicDeviceInfo> = mutableListOf()
-        val currentDevices: List<PublicDeviceInfo> = _currentDevices
+        val currentDevices: List<PublicDeviceInfo>
+            get() = synchronized(_currentDevices) { _currentDevices.toList() }
 
         class DefaultRegistrationListener : NsdManager.RegistrationListener {
             val tag = "DiscoveryService"
@@ -189,7 +206,7 @@ class PublicDeviceInfo(serviceInfo: NsdServiceInfo) {
         serviceInfo.hostAddresses.firstOrNull()?.hostAddress
     } else {
         @Suppress("DEPRECATION")
-        serviceInfo.host.hostAddress
+        serviceInfo.host?.hostAddress
     }
-    val name = rawName.replace("-", " ") + host?.let { " $it" }
+    val name = rawName.replace("-", " ") + (host?.let { " $it" } ?: "")
 }

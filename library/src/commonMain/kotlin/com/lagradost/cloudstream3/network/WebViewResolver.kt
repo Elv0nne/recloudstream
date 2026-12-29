@@ -1,6 +1,8 @@
 package com.lagradost.cloudstream3.network
 
 import com.lagradost.cloudstream3.USER_AGENT
+import io.ktor.http.Url
+import io.ktor.http.decodeURLPart
 import okhttp3.Interceptor
 import okhttp3.Request
 
@@ -59,4 +61,31 @@ expect class WebViewResolver(
         request: Request,
         requestCallBack: (Request) -> Boolean = { false }
     ): Pair<Request?, List<Request>>
+}
+
+internal object WebViewUrlHelper {
+    fun isHttpUrl(webViewUrl: String): Boolean =
+        webViewUrl.startsWith("http://", ignoreCase = true) ||
+            webViewUrl.startsWith("https://", ignoreCase = true)
+
+    fun extractUrlPath(webViewUrl: String): String {
+        return runCatching {
+            val rawPath = Url(webViewUrl).encodedPath
+            runCatching { rawPath.decodeURLPart() }.getOrDefault(rawPath)
+        }.getOrElse {
+            val afterScheme = webViewUrl.substringAfter("://", missingDelimiterValue = "")
+            val authorityAndPath = afterScheme.substringBefore('?').substringBefore('#')
+            val pathStart = authorityAndPath.indexOf('/')
+            if (pathStart < 0) "" else authorityAndPath.substring(pathStart)
+        }
+    }
+
+    fun isBlacklistedUrl(webViewUrl: String, blacklistedFiles: List<String>): Boolean {
+        if (webViewUrl.startsWith("wss://", ignoreCase = true)) return true
+        if (webViewUrl.endsWith("/favicon.ico", ignoreCase = true)) return true
+        if (!isHttpUrl(webViewUrl)) return false
+        val decodedPath = extractUrlPath(webViewUrl)
+        return decodedPath.endsWith("/favicon.ico", ignoreCase = true) ||
+            blacklistedFiles.any { decodedPath.contains(it) }
+    }
 }
