@@ -116,12 +116,12 @@ object InAppUpdater {
             }
         }).toList()
 
-        val found = foundList.lastOrNull()
-        val foundAsset = found?.assets?.firstOrNull {
+        val found = foundList.lastOrNull() ?: return Update(false, null, null, null, null)
+        val foundAsset = found.assets.firstOrNull {
             it.contentType == "application/vnd.android.package-archive"
-        } ?: found?.assets?.firstOrNull {
+        } ?: found.assets.firstOrNull {
             it.name.endsWith(".apk", ignoreCase = true)
-        } ?: found?.assets?.getOrNull(0)
+        } ?: found.assets.getOrNull(0)
         val foundVersion = foundAsset?.name?.let { versionRegex.find(it) }
 
         if (foundVersion == null) {
@@ -166,11 +166,11 @@ object InAppUpdater {
 
         val found = response.lastOrNull { rel ->
             rel.prerelease || rel.tagName == "pre-release"
-        }
+        } ?: return Update(false, null, null, null, null)
 
-        val foundAsset = found?.assets?.firstOrNull {
+        val foundAsset = found.assets.firstOrNull {
             it.contentType == "application/vnd.android.package-archive"
-        } ?: found?.assets?.firstOrNull {
+        } ?: found.assets.firstOrNull {
             it.name.endsWith(".apk", ignoreCase = true)
         }
 
