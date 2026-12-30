@@ -145,8 +145,8 @@ android {
     buildTypes {
         release {
             isDebuggable = false
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -244,6 +244,7 @@ android {
                 "META-INF/*.RSA",
                 "META-INF/*.SF",
                 "META-INF/io.netty.versions.properties",
+                "META-INF/services/javax.script.ScriptEngineFactory",
                 "DebugProbesKt.bin",
             )
         }

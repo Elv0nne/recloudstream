@@ -10,9 +10,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -28,7 +31,10 @@ import com.mihon.presentation.settings.widget.PrefsVerticalPadding
 import com.mihon.presentation.settings.widget.SwitchPreferenceWidget
 import com.mihon.presentation.settings.widget.TextPreferenceWidget
 import com.mihon.presentation.settings.widget.TitleFontSize
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 val LocalPreferenceHighlighted = compositionLocalOf(structuralEqualityPolicy()) { false }
 val LocalPreferenceMinHeight = compositionLocalOf(structuralEqualityPolicy()) { 56.dp }
@@ -171,6 +177,30 @@ internal fun PreferenceItem(
 
             is Preference.PreferenceItem.SliderPreference -> {
                 val state by item.preference.collectAsState()
+                val currentPreference by rememberUpdatedState(item.preference)
+                val currentOnValueChanged by rememberUpdatedState(item.onValueChanged)
+                val commitChannel = remember { Channel<Int>(Channel.CONFLATED) }
+                LaunchedEffect(Unit) {
+                    suspend fun applyCommit(newValue: Int) {
+                        if (currentOnValueChanged(newValue)) {
+                            currentPreference.set(newValue)
+                        }
+                    }
+                    try {
+                        for (newValue in commitChannel) {
+                            withContext(NonCancellable) {
+                                applyCommit(newValue)
+                            }
+                        }
+                    } finally {
+                        val pending = commitChannel.tryReceive().getOrNull()
+                        if (pending != null) {
+                            withContext(NonCancellable) {
+                                applyCommit(pending)
+                            }
+                        }
+                    }
+                }
                 BaseSliderItem(
                     value = state,
                     valueRange = item.valueRange,
@@ -180,11 +210,7 @@ internal fun PreferenceItem(
                     valueString = item.valueString.takeUnless { it.isNullOrEmpty() }
                         ?: state.toString(),
                     onChange = { newValue ->
-                        scope.launch {
-                            if(item.onValueChanged(newValue)) {
-                                item.preference.set(newValue)
-                            }
-                        }
+                        commitChannel.trySend(newValue)
                     },
                     titleStyle = MaterialTheme.typography.titleLarge.copy(fontSize = TitleFontSize),
                     modifier = Modifier.padding(
