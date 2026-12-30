@@ -39,13 +39,11 @@ workflows:
             echo "SIGNING_STORE_PASSWORD=$KEY_PWD" >> "$CM_ENV"
           fi
 
-      - name: Build stable release APKs and JARs
-        script: ./gradlew assembleStableRelease androidSourcesJar makeJar --no-daemon
+      - name: Build stable release APKs
+        script: ./gradlew assembleStableRelease --no-daemon
 
     artifacts:
       - app/build/outputs/apk/stable/release/*.apk
-      - app/build/libs/app-sources.jar
-      - app/build/classes.jar
       - app/build/outputs/mapping/stableRelease/mapping.txt
 
   android-prerelease:
