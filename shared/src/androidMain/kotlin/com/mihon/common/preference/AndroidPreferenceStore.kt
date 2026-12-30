@@ -8,46 +8,51 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 
-class AndroidPreferenceStore(private val sharedPreferences: SharedPreferences) : PreferenceStore {
+class AndroidPreferenceStore(private val sharedPreferences: SharedPreferences) :
+    PreferenceStore,
+    SharedPreferences.OnSharedPreferenceChangeListener {
     constructor(context: Context) : this(PreferenceManager.getDefaultSharedPreferences(context))
 
     private val _keyFlow = MutableSharedFlow<String?>(
         extraBufferCapacity = 64,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
-    private val keyFlow: Flow<String?> = _keyFlow.asSharedFlow()
+    internal val keyFlow: Flow<String?> = _keyFlow.asSharedFlow()
 
-    // Strong reference required because SharedPreferencesImpl stores listeners in a WeakHashMap.
-    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key: String? ->
+    init {
+        sharedPreferences.registerOnSharedPreferenceChangeListener(this)
+    }
+
+    override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
         _keyFlow.tryEmit(key)
     }
 
-    init {
-        sharedPreferences.registerOnSharedPreferenceChangeListener(listener)
+    internal fun notifyKeyChanged(key: String) {
+        _keyFlow.tryEmit(key)
     }
 
     override fun getString(key: String, defaultValue: String): PreferenceData<String> {
-        return AndroidPreference.StringPrimitive(sharedPreferences, keyFlow, key, defaultValue)
+        return AndroidPreference.StringPrimitive(sharedPreferences, this, key, defaultValue)
     }
 
     override fun getLong(key: String, defaultValue: Long): PreferenceData<Long> {
-        return AndroidPreference.LongPrimitive(sharedPreferences, keyFlow, key, defaultValue)
+        return AndroidPreference.LongPrimitive(sharedPreferences, this, key, defaultValue)
     }
 
     override fun getInt(key: String, defaultValue: Int): PreferenceData<Int> {
-        return AndroidPreference.IntPrimitive(sharedPreferences, keyFlow, key, defaultValue)
+        return AndroidPreference.IntPrimitive(sharedPreferences, this, key, defaultValue)
     }
 
     override fun getFloat(key: String, defaultValue: Float): PreferenceData<Float> {
-        return AndroidPreference.FloatPrimitive(sharedPreferences, keyFlow, key, defaultValue)
+        return AndroidPreference.FloatPrimitive(sharedPreferences, this, key, defaultValue)
     }
 
     override fun getBoolean(key: String, defaultValue: Boolean): PreferenceData<Boolean> {
-        return AndroidPreference.BooleanPrimitive(sharedPreferences, keyFlow, key, defaultValue)
+        return AndroidPreference.BooleanPrimitive(sharedPreferences, this, key, defaultValue)
     }
 
     override fun getStringSet(key: String, defaultValue: Set<String>): PreferenceData<Set<String>> {
-        return AndroidPreference.StringSetPrimitive(sharedPreferences, keyFlow, key, defaultValue)
+        return AndroidPreference.StringSetPrimitive(sharedPreferences, this, key, defaultValue)
     }
 
     override fun <T> getObjectFromString(
@@ -58,7 +63,7 @@ class AndroidPreferenceStore(private val sharedPreferences: SharedPreferences) :
     ): PreferenceData<T> {
         return AndroidPreference.ObjectAsString(
             preferences = sharedPreferences,
-            keyFlow = keyFlow,
+            store = this,
             key = key,
             defaultValue = defaultValue,
             serializer = serializer,
@@ -74,7 +79,7 @@ class AndroidPreferenceStore(private val sharedPreferences: SharedPreferences) :
     ): PreferenceData<T> {
         return AndroidPreference.ObjectAsInt(
             preferences = sharedPreferences,
-            keyFlow = keyFlow,
+            store = this,
             key = key,
             defaultValue = defaultValue,
             serializer = serializer,
@@ -90,7 +95,7 @@ class AndroidPreferenceStore(private val sharedPreferences: SharedPreferences) :
     ): PreferenceData<Set<T>> {
         return AndroidPreference.ObjectSetAsStringSet(
             preferences = sharedPreferences,
-            keyFlow = keyFlow,
+            store = this,
             key = key,
             defaultValue = defaultValue,
             serializer = serializer,

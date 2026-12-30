@@ -24,6 +24,7 @@ class AppSettings internal constructor(
     preferences: PreferenceStore,
     // Todo add database key-value interface here, possibly using the same PreferenceStore interface
 ) {
+    internal val preferenceStore: PreferenceStore = preferences
     val general = GeneralPreferences(preferences)
     val player = PlayerPreferences(preferences)
     val provider = ProviderPreferences(preferences)

@@ -75,6 +75,11 @@
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }
 
+# Keep SharedPreferences change listener callbacks (Android stores listeners in a WeakHashMap).
+-keepclassmembers class * implements android.content.SharedPreferences$OnSharedPreferenceChangeListener {
+    public void onSharedPreferenceChanged(android.content.SharedPreferences, java.lang.String);
+}
+
 # Keep MainAPI subclasses for CustomSite lookup (::class.simpleName + createInstance())
 # and VideoClickAction class names for saved external player IDs (uniqueId()).
 -keep class * extends com.lagradost.cloudstream3.MainAPI { *; }
