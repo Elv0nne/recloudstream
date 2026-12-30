@@ -1,6 +1,7 @@
 package com.lagradost.cloudstream3.network
 
 import android.content.Context
+import android.os.Build
 import androidx.preference.PreferenceManager
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.USER_AGENT
@@ -63,7 +64,9 @@ private fun getSharedHttpCache(context: Context): Cache =
 
 /** Only use ignoreSSL if you know what you are doing*/
 fun buildDefaultClient(context: Context, ignoreSSL: Boolean = false): OkHttpClient {
-    if (conscryptInstalled.compareAndSet(false, true)) {
+    // Android 10+ (API 29+) ships platform Conscrypt with native TLS 1.3; only load bundled
+    // libconscrypt_jni.so on Android 9 and below to save cold-start latency and RAM.
+    if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P && conscryptInstalled.compareAndSet(false, true)) {
         safe { Security.insertProviderAt(Conscrypt.newProvider(), 1) }
     }
     

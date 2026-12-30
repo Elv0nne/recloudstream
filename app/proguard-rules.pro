@@ -122,9 +122,8 @@
 # NextLib FFmpeg Media3 renderers & MediaInfo JNI.
 -keep class io.github.anilbeesetti.** { *; }
 
-# TorrentServer (Go gomobile JNI bridge).
--keep class torrServer.** { *; }
--keep class go.** { *; }
+# TorrentServer native lib (libgojni.so) is excluded for v7a TV size savings;
+# Go JNI will not call back reflectively so R8 can shrink unused wrapper classes.
 
 # =============================================================================
 # Serialization: Jackson & kotlinx.serialization

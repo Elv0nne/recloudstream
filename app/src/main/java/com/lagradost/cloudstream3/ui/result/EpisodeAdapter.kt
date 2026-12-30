@@ -270,6 +270,10 @@ class EpisodeAdapter(
                     if (posterVisible) {
                         val isUpcoming = item.airDate != null && unixTimeMS < item.airDate
                         episodePoster.loadImage(item.poster) {
+                            if (isLayout(TV)) {
+                                // Cap episode thumbnail decode on TV (card is 126x72dp) so full-res stills don't bloat RAM
+                                size(480, 270)
+                            }
                             if (isUpcoming) {
                                 error {
                                     // If the poster has an url, but it is faulty then

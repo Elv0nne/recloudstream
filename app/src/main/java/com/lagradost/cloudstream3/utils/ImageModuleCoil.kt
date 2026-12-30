@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream3.utils
 
+import android.app.ActivityManager
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.drawable.Drawable
 import android.net.Uri
@@ -24,6 +26,7 @@ import coil3.request.CachePolicy
 import coil3.request.ErrorResult
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
+import coil3.request.allowRgb565
 import coil3.request.bitmapConfig
 import coil3.request.crossfade
 import coil3.size.Precision
@@ -47,6 +50,13 @@ object ImageLoader {
         val isTvLayout = com.lagradost.cloudstream3.ui.settings.Globals.isLayout(
             com.lagradost.cloudstream3.ui.settings.Globals.TV
         )
+        val isLowRam = (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)
+            ?.isLowRamDevice == true
+        val memoryPercent = when {
+            isLowRam -> 0.10
+            isTvLayout -> 0.15
+            else -> 0.10
+        }
         return ImageLoader.Builder(context)
             // TV: bỏ hiệu ứng mờ dần để cuộn danh sách poster mượt hơn trên GPU yếu
             .crossfade(if (isTvLayout) 0 else 200)
@@ -57,13 +67,13 @@ object ImageLoader {
                 }
             }
             .allowHardware(SDK_INT >= 28 && !isBrokenHardware)
+            .allowRgb565(isTvLayout || isLowRam)
             .diskCachePolicy(CachePolicy.ENABLED)
             .networkCachePolicy(CachePolicy.ENABLED)
             .memoryCache {
                 MemoryCache.Builder().maxSizePercent(
                     context,
-                    // TV có nhiều poster hiển thị cùng lúc + dùng largeHeap -> nới 15%
-                    if (isTvLayout) 0.15 else 0.1
+                    memoryPercent
                 )
                     .strongReferencesEnabled(true)
                     .build()
@@ -71,8 +81,8 @@ object ImageLoader {
             .diskCache {
                 DiskCache.Builder()
                     .directory(context.cacheDir.resolve("cs3_image_cache").toOkioPath())
-                    .maxSizeBytes(512L * 1024 * 1024) // 512 MB
-                    .maxSizePercent(0.04) // max 4% of storage for disk caching
+                    .maxSizePercent(if (isLowRam) 0.02 else 0.04)
+                    .maximumMaxSizeBytes(if (isLowRam) 128L * 1024 * 1024 else 256L * 1024 * 1024)
                     .build()
             }
             /** Pass interceptors with care, unnecessary passing tokens to servers

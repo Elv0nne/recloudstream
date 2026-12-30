@@ -1,0 +1,73 @@
+# Baseline Profile for CloudStream on 32-bit armeabi-v7a Android TV
+# Focuses AOT compilation on cold start, Home/Search/Result TV navigation,
+# Coil poster decoding, Compose Settings, and Media3 video playback.
+
+# Cold start & core app lifecycle
+Lcom/lagradost/cloudstream3/CloudStreamApp*;
+HSPLcom/lagradost/cloudstream3/CloudStreamApp*;->**(**)**
+Lcom/lagradost/cloudstream3/MainActivity*;
+HSPLcom/lagradost/cloudstream3/MainActivity*;->**(**)**
+Lcom/lagradost/cloudstream3/CommonActivity*;
+HSPLcom/lagradost/cloudstream3/CommonActivity*;->**(**)**
+Lcom/lagradost/cloudstream3/MainActivityScreen*;
+HSPLcom/lagradost/cloudstream3/MainActivityScreen*;->**(**)**
+Lcom/lagradost/cloudstream3/plugins/PluginManager*;
+HSPLcom/lagradost/cloudstream3/plugins/PluginManager*;->**(**)**
+Lcom/lagradost/cloudstream3/utils/DataStoreHelper*;
+HSPLcom/lagradost/cloudstream3/utils/DataStoreHelper*;->**(**)**
+Lcom/lagradost/cloudstream3/utils/AppContextUtils*;
+HSPLcom/lagradost/cloudstream3/utils/AppContextUtils*;->**(**)**
+Lcom/lagradost/cloudstream3/utils/UIHelper*;
+HSPLcom/lagradost/cloudstream3/utils/UIHelper*;->**(**)**
+
+# Network & Coil image pipeline
+Lcom/lagradost/cloudstream3/network/RequestsHelper*;
+HSPLcom/lagradost/cloudstream3/network/RequestsHelper*;->**(**)**
+Lcom/lagradost/cloudstream3/utils/ImageLoader*;
+HSPLcom/lagradost/cloudstream3/utils/ImageLoader*;->**(**)**
+Lcoil3/decode/**;
+HSPLcoil3/decode/**->**(**)**
+Lcoil3/request/**;
+HSPLcoil3/request/**->**(**)**
+Lcoil3/memory/**;
+HSPLcoil3/memory/**->**(**)**
+
+# TV Home, Search & Result lists
+Lcom/lagradost/cloudstream3/ui/BaseAdapter*;
+HSPLcom/lagradost/cloudstream3/ui/BaseAdapter*;->**(**)**
+Lcom/lagradost/cloudstream3/ui/NoStateAdapter*;
+HSPLcom/lagradost/cloudstream3/ui/NoStateAdapter*;->**(**)**
+Lcom/lagradost/cloudstream3/ui/home/**;
+HSPLcom/lagradost/cloudstream3/ui/home/**->**(**)**
+Lcom/lagradost/cloudstream3/ui/search/SearchResultBuilder*;
+HSPLcom/lagradost/cloudstream3/ui/search/SearchResultBuilder*;->**(**)**
+Lcom/lagradost/cloudstream3/ui/search/SearchAdapter*;
+HSPLcom/lagradost/cloudstream3/ui/search/SearchAdapter*;->**(**)**
+Lcom/lagradost/cloudstream3/ui/search/SearchFragment*;
+HSPLcom/lagradost/cloudstream3/ui/search/SearchFragment*;->**(**)**
+Lcom/lagradost/cloudstream3/ui/result/LinearListLayout*;
+HSPLcom/lagradost/cloudstream3/ui/result/LinearListLayout*;->**(**)**
+Lcom/lagradost/cloudstream3/ui/result/ResultFragmentTv*;
+HSPLcom/lagradost/cloudstream3/ui/result/ResultFragmentTv*;->**(**)**
+Lcom/lagradost/cloudstream3/ui/result/EpisodeAdapter*;
+HSPLcom/lagradost/cloudstream3/ui/result/EpisodeAdapter*;->**(**)**
+
+# Settings & Preferences (Compose + SharedPreferences reactive store)
+Lcom/lagradost/cloudstream3/ui/settings/Globals*;
+HSPLcom/lagradost/cloudstream3/ui/settings/Globals*;->**(**)**
+Lcom/lagradost/cloudstream4/AppSettings*;
+HSPLcom/lagradost/cloudstream4/AppSettings*;->**(**)**
+Lcom/mihon/common/preference/**;
+HSPLcom/mihon/common/preference/**->**(**)**
+Lcom/mihon/material/**;
+HSPLcom/mihon/material/**->**(**)**
+Lcom/mihon/presentation/settings/**;
+HSPLcom/mihon/presentation/settings/**->**(**)**
+
+# Video player hot path
+Lcom/lagradost/cloudstream3/ui/player/CS3IPlayer*;
+HSPLcom/lagradost/cloudstream3/ui/player/CS3IPlayer*;->**(**)**
+Lcom/lagradost/cloudstream3/ui/player/FullScreenPlayer*;
+HSPLcom/lagradost/cloudstream3/ui/player/FullScreenPlayer*;->**(**)**
+Lcom/lagradost/cloudstream3/ui/player/GeneratorPlayer*;
+HSPLcom/lagradost/cloudstream3/ui/player/GeneratorPlayer*;->**(**)**

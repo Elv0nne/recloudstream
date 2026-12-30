@@ -142,6 +142,12 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    androidResources {
+        // Keep English (default) and Vietnamese (values-b+vi / values-vi) only,
+        // stripping ~62 unused locales (~3+ MB saved in resources.arsc & mapped RAM on v7a TVs).
+        localeFilters += listOf("en", "vi")
+    }
+
     buildTypes {
         release {
             isDebuggable = false
@@ -226,11 +232,13 @@ android {
 
     packaging {
         jniLibs {
-            // Enables legacy JNI packaging to reduce APK size (similar to builds before minSdk 23).
-            // Note: This may increase app startup time slightly.
-            useLegacyPackaging = true
-            // Zipline QuickJS native lib is unused by app, cs347, and animevietsub.
+            // minSdk 23+ supports direct mmap/dlopen of uncompressed page-aligned .so libs from the APK:
+            // avoids duplicating ~18-20 MB of extracted .so files onto TV eMMC storage and speeds up install/load.
+            useLegacyPackaging = false
+            // Zipline QuickJS and Go TorrentServer native libs are unused by cs347 & animevietsub
+            // (Torrent.setup() guards missing libgojni.so with a clean ErrorLoadingException).
             excludes += "lib/*/libquickjs.so"
+            excludes += "lib/*/libgojni.so"
         }
         resources {
             // Strip only dead license/signature/debug-probe metadata; keep kotlin_module,
@@ -277,6 +285,7 @@ dependencies {
     implementation(libs.annotation)
     implementation(libs.appcompat)
     implementation(libs.fragment.ktx)
+    implementation(libs.profileinstaller)
     implementation(libs.bundles.lifecycle)
     implementation(libs.bundles.navigation)
     implementation(libs.kotlinx.collections.immutable)

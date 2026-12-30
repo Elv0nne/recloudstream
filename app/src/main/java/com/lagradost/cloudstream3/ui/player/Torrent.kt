@@ -199,17 +199,22 @@ object Torrent {
 
     /** Spins up the torrent server. */
     private suspend fun setup(dir: String): Boolean {
-        go.Seq.load()
-        if (echo()) {
-            return true
+        return try {
+            go.Seq.load()
+            if (echo()) {
+                return true
+            }
+            val port = TorrServer.startTorrentServer(dir, 0)
+            if (port < 0) {
+                return false
+            }
+            TORRENT_SERVER_URL = "http://127.0.0.1:$port"
+            TorrServer.addTrackers(trackers.joinToString(separator = ",\n"))
+            echo()
+        } catch (t: LinkageError) {
+            logError(t)
+            false
         }
-        val port = TorrServer.startTorrentServer(dir, 0)
-        if (port < 0) {
-            return false
-        }
-        TORRENT_SERVER_URL = "http://127.0.0.1:$port"
-        TorrServer.addTrackers(trackers.joinToString(separator = ",\n"))
-        return echo()
     }
 
     /** Transforms a torrent link into a streamable link via the server */

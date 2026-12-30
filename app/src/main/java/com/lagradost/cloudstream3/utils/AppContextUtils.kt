@@ -807,23 +807,36 @@ object AppContextUtils {
         return currentAudioFocusChangeListener
     }
 
+    @Volatile
+    private var cachedCastAvailable: Boolean? = null
+
     fun Context.isCastApiAvailable(): Boolean {
-        val isCastApiAvailable =
+        if (Globals.isLayout(Globals.TV)) return false
+        cachedCastAvailable?.let { return it }
+
+        val isPlayServicesAvailable =
             GoogleApiAvailability.getInstance()
                 .isGooglePlayServicesAvailable(applicationContext) == ConnectionResult.SUCCESS
-
-        try {
-            applicationContext?.let {
-                val task = CastContext.getSharedInstance(it) { it.run() }
-                task.result
-            }
-        } catch (e: Exception) {
-            println(e)
-            // Track non-fatal
+        if (!isPlayServicesAvailable) {
+            cachedCastAvailable = false
             return false
         }
 
-        return isCastApiAvailable
+        val isCastAvailable = try {
+            applicationContext?.let {
+                val task = CastContext.getSharedInstance(it) { r -> r.run() }
+                task.result != null
+            } ?: false
+        } catch (e: Exception) {
+            println(e)
+            // Track non-fatal
+            false
+        }
+
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            cachedCastAvailable = isCastAvailable
+        }
+        return isCastAvailable
     }
 
     fun Context.isConnectedToChromecast(): Boolean {

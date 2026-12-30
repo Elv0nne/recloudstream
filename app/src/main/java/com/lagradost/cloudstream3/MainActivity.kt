@@ -56,6 +56,8 @@ import com.google.android.gms.cast.framework.CastContext
 import com.google.android.gms.cast.framework.Session
 import com.google.android.gms.cast.framework.SessionManager
 import com.google.android.gms.cast.framework.SessionManagerListener
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.navigationrail.NavigationRailView
@@ -130,7 +132,6 @@ import com.lagradost.cloudstream3.ui.setup.SetupFragmentExtensions
 import com.lagradost.cloudstream3.utils.ApkInstaller
 import com.lagradost.cloudstream3.utils.AppContextUtils.getApiDubstatusSettings
 import com.lagradost.cloudstream3.utils.AppContextUtils.html
-import com.lagradost.cloudstream3.utils.AppContextUtils.isCastApiAvailable
 import com.lagradost.cloudstream3.utils.AppContextUtils.isLtr
 import com.lagradost.cloudstream3.utils.AppContextUtils.isNetworkAvailable
 import com.lagradost.cloudstream3.utils.AppContextUtils.isRtl
@@ -184,7 +185,9 @@ import com.lagradost.cloudstream3.utils.txt
 import com.lagradost.cloudstream4.compose.CloudStreamThemeAppSettings
 import com.lagradost.cloudstream4.theme.CloudStreamTheme
 import com.lagradost.safefile.SafeFile
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -613,6 +616,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
     //private var mCastSession: CastSession? = null
     var mSessionManager: SessionManager? = null
+    private var fcastManager: FcastManager? = null
     private val mSessionManagerListener: SessionManagerListener<Session> by lazy { SessionManagerListenerImpl() }
 
     private inner class SessionManagerListenerImpl : SessionManagerListener<Session> {
@@ -651,7 +655,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         afterPluginsLoadedEvent += ::onAllPluginsLoaded
         setActivityInstance(this)
         try {
-            if (isCastApiAvailable()) {
+            if (!isLayout(TV)) {
                 mSessionManager?.addSessionManagerListener(mSessionManagerListener)
             }
         } catch (e: Exception) {
@@ -667,7 +671,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             Toast.makeText(this, R.string.update_started, Toast.LENGTH_LONG).show()
         }
         try {
-            if (isCastApiAvailable()) {
+            if (!isLayout(TV)) {
                 mSessionManager?.removeSessionManagerListener(mSessionManagerListener)
                 //mCastSession = null
             }
@@ -737,6 +741,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         detachBackPressedCallback("MainActivityDefault")
         TvFocus.clearIfMatches(tvFocusOutlineView)
         tvFocusOutlineView = null
+        fcastManager?.stop()
+        fcastManager = null
         clearSharedPoolsForContext(this)
         super.onDestroy()
     }
@@ -1254,17 +1260,21 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         setNavigationBarColorCompat(R.attr.primaryGrayBackground)
         updateLocale()
         super.onCreate(savedInstanceState)
-        try {
-            if (isCastApiAvailable()) {
-                CastContext.getSharedInstance(this) { it.run() }
-                    .addOnSuccessListener { mSessionManager = it.sessionManager }
+        updateTv()
+        if (!isLayout(TV)) {
+            try {
+                if (GoogleApiAvailability.getInstance()
+                        .isGooglePlayServicesAvailable(applicationContext) == ConnectionResult.SUCCESS
+                ) {
+                    CastContext.getSharedInstance(this, Dispatchers.IO.asExecutor())
+                        .addOnSuccessListener { mSessionManager = it.sessionManager }
+                }
+            } catch (t: Throwable) {
+                logError(t)
             }
-        } catch (t: Throwable) {
-            logError(t)
         }
 
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
-        updateTv()
 
         // backup when we update the app, I don't trust myself to not boot lock users, might want to make this a setting?
         safe {
@@ -2046,7 +2056,9 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         //    runAutoUpdate()
         //}
 
-        FcastManager().init(this, false)
+        if (!isLayout(TV)) {
+            fcastManager = FcastManager().also { it.init(this, false) }
+        }
 
         APIRepository.dubStatusActive = getApiDubstatusSettings()
 
