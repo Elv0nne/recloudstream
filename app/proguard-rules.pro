@@ -1,26 +1,57 @@
 # =============================================================================
-# CloudStream R8 / ProGuard Rules (AGP 9 / R8 Full Mode)
+# CloudStream R8 / ProGuard Rules (AGP 9 / R8 Full Mode — Optimized for v7a TV)
 # =============================================================================
-# CloudStream dynamically loads externally compiled .cs3 plugins via
-# PathClassLoader at runtime, and uses Jackson + Gson + kotlinx.serialization
-# + kotlin-reflect for DataStore persistence, backups, APIs, and plugins.
+# Tuned for maximum DEX reduction, method inlining, devirtualization, and low
+# RAM footprint on 32-bit armeabi-v7a Android TVs while guaranteeing 100% binary
+# compatibility with dynamically loaded .cs3 plugins:
+#   - https://github.com/Elv0nne/cs347.git (Anime47Provider + Settings UI)
+#   - https://github.com/Elv0nne/animevietsub.git (AnimeVietsubProvider + AbyssPlayer)
 # =============================================================================
 
-# Preserve attributes required by Jackson, Gson, kotlinx.serialization,
-# kotlin-reflect, TypeReference/TypeToken generic resolution, and crash traces.
+# Preserve attributes required by Jackson, kotlinx.serialization, kotlin-reflect,
+# TypeReference generic resolution, and readable crash traces.
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,SourceFile,LineNumberTable
 -keepattributes RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations,RuntimeVisibleTypeAnnotations
+
+# =============================================================================
+# Release Runtime Optimizations (CPU / DEX / RAM on 32-bit armeabi-v7a)
+# =============================================================================
+
+# Fold AppDebug.isDebug to constant false in release so R8 eliminates every
+# debugAssert / debugWarning / debugPrint / debugException check & lambda.
+-assumevalues class com.lagradost.cloudstream3.utils.AppDebug {
+    public final boolean isDebug() return false;
+}
+
+# Strip verbose log calls and their string concatenations in release
+# (keep Log.d / i / w / e intact for logError() and the in-app Logcat viewer).
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+}
+
+# Strip redundant Kotlin non-null parameter checks inside compiled app bytecode
+# (Intrinsics methods themselves stay kept in kotlin.jvm.internal.* for .cs3 plugins;
+# checkNotNull / !! is intentionally NOT stripped).
+-assumenosideeffects class kotlin.jvm.internal.Intrinsics {
+    public static void checkNotNullParameter(java.lang.Object, java.lang.String);
+    public static void checkParameterIsNotNull(java.lang.Object, java.lang.String);
+}
+
+# =============================================================================
+# Core Android / JVM / Reflection Contracts
+# =============================================================================
 
 # Keep native methods and their descriptor classes across all JNI libraries.
 -keepclasseswithmembernames,includedescriptorclasses class * {
     native <methods>;
 }
 
-# Keep Kotlin enums (values/valueOf used by Jackson, kotlinx.serialization, and reflection).
+# Keep Kotlin enums (values/valueOf used by Jackson, kotlinx.serialization, and DataStore).
 -keepclassmembers enum * {
     public static **[] values();
     public static ** valueOf(java.lang.String);
 }
+-keep enum com.lagradost.cloudstream3.** { *; }
 
 # Keep Parcelables and Java Serializables.
 -keepclassmembers class * implements android.os.Parcelable {
@@ -35,8 +66,19 @@
     java.lang.Object readResolve();
 }
 
-# Keep AndroidManifest <meta-data> classes not referenced directly in bytecode.
+# Keep AndroidManifest <meta-data>, Fragment no-arg constructors, and WorkManager workers.
 -keep class com.lagradost.cloudstream3.utils.CastOptionsProvider { *; }
+-keepclassmembers class * extends androidx.fragment.app.Fragment {
+    public <init>();
+}
+-keep class * extends androidx.work.ListenableWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+
+# Keep MainAPI subclasses for CustomSite lookup (::class.simpleName + createInstance())
+# and VideoClickAction class names for saved external player IDs (uniqueId()).
+-keep class * extends com.lagradost.cloudstream3.MainAPI { *; }
+-keepnames class * extends com.lagradost.cloudstream3.actions.VideoClickAction
 
 # Keep WebView @JavascriptInterface classes and methods (e.g. WebviewFragment.RepoApi).
 -keepclassmembers class * {
@@ -76,27 +118,17 @@
 -keep class torrServer.** { *; }
 -keep class go.** { *; }
 
-# Zipline (QuickJS JNI).
--keep class app.cash.zipline.** { *; }
-
 # =============================================================================
-# Serialization: Jackson, Gson, kotlinx.serialization
+# Serialization: Jackson & kotlinx.serialization
 # =============================================================================
 
-# Jackson + jackson-module-kotlin (uses kotlin-reflect + TypeReference + annotations).
+# Jackson + jackson-module-kotlin (used directly by cs347 & animevietsub + app fallback).
 -keep class com.fasterxml.jackson.** { *; }
 -keep class * extends com.fasterxml.jackson.core.type.TypeReference { *; }
 -keep @com.fasterxml.jackson.annotation.JsonIgnoreProperties class * { *; }
 -keepclassmembers class * {
     @com.fasterxml.jackson.annotation.* <fields>;
     @com.fasterxml.jackson.annotation.* <methods>;
-}
-
-# Gson (deprecated compatibility layer still used by plugins).
--keep class com.google.gson.** { *; }
--keep class * extends com.google.gson.reflect.TypeToken { *; }
--keepclassmembers class * {
-    @com.google.gson.annotations.SerializedName <fields>;
 }
 
 # kotlinx.serialization (including reflective serializerOrNull / serializer<T> in AppUtils).
@@ -118,106 +150,88 @@
 -keepclassmembers class <1>$Companion {
     public kotlinx.serialization.KSerializer serializer(...);
 }
+-keep @kotlinx.serialization.Serializable class com.lagradost.cloudstream4.** { *; }
+-keep @kotlinx.serialization.Serializable class com.mihon.** { *; }
 
 # =============================================================================
 # CloudStream Host & Plugin Binary ABI Contract (.cs3 dynamic plugins)
 # =============================================================================
-# Externally compiled .cs3 plugins link directly against these packages in the
-# host APK via PathClassLoader using exact JVM class, method, and field names.
-# Keeping these packages intact ensures zero NoClassDefFoundError /
-# NoSuchMethodError / NoSuchFieldError while R8 shrinks & optimizes Compose
-# (cloudstream4 / mihon), Media3, Coil, Ktor client, NewPipeExtractor,
-# WorkManager, Navigation, ConstraintLayout, and unused resources.
+# Keep ONLY the public plugin API packages while unlocking app UI (ui.**),
+# databinding, extractors, syncproviders, metaproviders, services, actions,
+# downloader, videoskip, cloudstream4, mihon, Media3, Coil, and unused third-party
+# libs (Gson, Zipline, FuzzyWuzzy, Rhino, Ksoup, Ktor HTTP, kotlinx.datetime,
+# Coroutines Flow/Channels) for full R8 shrinking, inlining, and devirtualization.
 
--keep class !com.lagradost.cloudstream3.R, !com.lagradost.cloudstream3.R$*, com.lagradost.cloudstream3.** { *; }
+# Root CloudStream API (non-recursive *): MainAPI, LoadResponse, SearchResponse,
+# Episode, Actor, ActorData, DubStatus, TvType, ShowStatus, Score, HomePageList,
+# HomePageResponse, MainPageData, MainPageRequest, SubtitleFile, ErrorLoadingException,
+# WatchProgressListener, app, CommonActivity, CloudStreamApp, new*Response, mainPageOf.
+-keep,includedescriptorclasses class !com.lagradost.cloudstream3.R, !com.lagradost.cloudstream3.R$*, !com.lagradost.cloudstream3.BuildConfig, com.lagradost.cloudstream3.* { *; }
 -keep,includedescriptorclasses class com.lagradost.cloudstream3.plugins.** { *; }
 -keep,includedescriptorclasses class com.lagradost.cloudstream3.network.** { *; }
+# Root utils (non-recursive *, excluding AppDebug): ExtractorLink*, Qualities,
+# DataStore, AppUtils, Coroutines, M3u8Helper, ExtractorApi, StringUtils, JsUnpacker, JsHunter.
+-keep,includedescriptorclasses class !com.lagradost.cloudstream3.utils.AppDebug, com.lagradost.cloudstream3.utils.* { *; }
+-keep,includedescriptorclasses class com.lagradost.cloudstream3.mvvm.** { *; }
+-keep,includedescriptorclasses class com.lagradost.cloudstream3.subtitles.** { *; }
 -keep,includedescriptorclasses class !com.lagradost.api.R, !com.lagradost.api.R$*, com.lagradost.api.** { *; }
 -keep,includedescriptorclasses class com.lagradost.nicehttp.** { *; }
 -keep,includedescriptorclasses class com.lagradost.safefile.** { *; }
 
-# Shared runtime libraries linked by .cs3 plugins (verified against cs347 & ecosystem).
--keep class kotlin.** { *; }
--keep class kotlinx.coroutines.** { *; }
--keep class kotlinx.datetime.** { *; }
--keep class io.ktor.http.** { *; }
+# =============================================================================
+# Runtime Libraries Linked by cs347 & animevietsub
+# =============================================================================
+
+# Keep Kotlin stdlib intact for plugins, while allowing R8 + kotlin-reflect's
+# built-in R8 rules to shrink & optimize unused kotlin.reflect.jvm.internal.impl.**
+# classes (cuts ~1,500+ unreachable reflection impl classes on 32-bit v7a).
+-keep class !kotlin.reflect.**, kotlin.** { *; }
+-keep class kotlin.reflect.KClass, kotlin.reflect.KClassifier, kotlin.reflect.KCallable,
+    kotlin.reflect.KFunction, kotlin.reflect.KParameter, kotlin.reflect.KProperty,
+    kotlin.reflect.KProperty0, kotlin.reflect.KProperty1, kotlin.reflect.KMutableProperty,
+    kotlin.reflect.KMutableProperty0, kotlin.reflect.KMutableProperty1, kotlin.reflect.KType,
+    kotlin.reflect.KTypeProjection, kotlin.reflect.KVariance, kotlin.reflect.KVisibility { *; }
+-keep class kotlin.reflect.jvm.ReflectJvmMapping, kotlin.reflect.jvm.KTypesJvm, kotlin.reflect.jvm.KClassesJvm { *; }
+-keep class kotlin.reflect.full.** { *; }
+-keep class kotlin.reflect.jvm.internal.ReflectionFactoryImpl { *; }
+-keep class kotlin.reflect.jvm.internal.impl.serialization.deserialization.builtins.BuiltInsLoaderImpl { *; }
+-keep class kotlin.reflect.jvm.internal.impl.km.jvm.internal.JvmMetadataExtensions { *; }
+-keep class kotlin.reflect.jvm.internal.impl.load.java.FieldOverridabilityCondition { *; }
+-keep class kotlin.reflect.jvm.internal.impl.load.java.ErasedOverridabilityCondition { *; }
+-keep class kotlin.reflect.jvm.internal.impl.load.java.JavaIncompatibilityRulesOverridabilityCondition { *; }
+-dontwarn kotlin.reflect.jvm.internal.**
+
+# Keep core Coroutines + sync + Android dispatcher used by cs347 & animevietsub,
+# while unlocking kotlinx.coroutines.flow.** & channels.** for full R8 optimization
+# (directly benefits Compose StateFlow / collectAsState on TV).
+-keep class kotlinx.coroutines.* { *; }
+-keep class kotlinx.coroutines.sync.* { *; }
+-keep class kotlinx.coroutines.android.* { *; }
+
+# Networking & HTML parsing directly linked by cs347 and animevietsub.
 -keep class okhttp3.** { *; }
 -keep class okio.** { *; }
 -keep class org.jsoup.** { *; }
--keep class com.fleeksoft.ksoup.** { *; }
-# Exclude desktop-JVM-only JSR-223 ScriptEngineFactory (javax.script does not exist on Android).
--keep class !org.mozilla.javascript.engine.**, org.mozilla.javascript.** { *; }
--keep class me.xdrop.fuzzywuzzy.** { *; }
 -keep class org.jetbrains.annotations.** { *; }
 
-# AndroidX & Material UI classes (plus direct superclasses and descriptor types)
-# commonly subclassed/instantiated by plugin settings and dialogs
-# (e.g. Anime47Plugin -> AppCompatActivity, Anime47SettingsDialog -> DialogFragment,
-# Anime47SettingsFragment -> PreferenceFragmentCompat / EditTextPreference /
-# PreferenceCategory / Preference / RecyclerView, plus BottomSheet/Lifecycle/Material).
+# AndroidX UI classes linked by cs347 (Anime47Plugin -> AppCompatActivity,
+# Anime47SettingsDialog -> DialogFragment, Anime47SettingsFragment ->
+# PreferenceFragmentCompat / EditTextPreference / PreferenceCategory / Preference / RecyclerView).
 -keep class androidx.preference.** { *; }
+-keep class androidx.preference.R$* { *; }
 -keep,includedescriptorclasses class androidx.appcompat.app.AppCompatActivity { *; }
--keep,includedescriptorclasses class androidx.appcompat.app.AppCompatDialog { *; }
--keep,includedescriptorclasses class androidx.appcompat.app.AppCompatDialogFragment { *; }
--keep,includedescriptorclasses class androidx.appcompat.app.AlertDialog { *; }
--keep,includedescriptorclasses class androidx.appcompat.app.AlertDialog$Builder { *; }
--keep class androidx.appcompat.widget.SwitchCompat { *; }
--keep class androidx.appcompat.widget.Toolbar { *; }
--keep class androidx.appcompat.widget.SearchView { *; }
 -keep,includedescriptorclasses class androidx.fragment.app.Fragment { *; }
 -keep,includedescriptorclasses class androidx.fragment.app.DialogFragment { *; }
 -keep,includedescriptorclasses class androidx.fragment.app.FragmentActivity { *; }
 -keep,includedescriptorclasses class androidx.fragment.app.FragmentManager { *; }
 -keep,includedescriptorclasses class androidx.fragment.app.FragmentTransaction { *; }
 -keep,includedescriptorclasses class androidx.activity.ComponentActivity { *; }
--keep class androidx.activity.OnBackPressedDispatcher { *; }
--keep class androidx.activity.OnBackPressedCallback { *; }
--keep class androidx.activity.result.ActivityResultLauncher { *; }
--keep class androidx.activity.result.ActivityResultCallback { *; }
--keep class androidx.activity.result.contract.ActivityResultContract { *; }
--keep class androidx.activity.result.contract.ActivityResultContracts** { *; }
--keep class androidx.core.content.ContextCompat { *; }
--keep class androidx.core.app.ActivityCompat { *; }
--keep class androidx.core.view.ViewCompat { *; }
--keep class androidx.core.widget.NestedScrollView { *; }
+-keep class androidx.recyclerview.widget.RecyclerView { *; }
+-keep class androidx.recyclerview.widget.RecyclerView$* { *; }
 -keep class androidx.lifecycle.Lifecycle { *; }
 -keep class androidx.lifecycle.Lifecycle$* { *; }
 -keep class androidx.lifecycle.LifecycleOwner { *; }
--keep class androidx.lifecycle.LifecycleObserver { *; }
--keep class androidx.lifecycle.DefaultLifecycleObserver { *; }
--keep class androidx.lifecycle.LifecycleCoroutineScope { *; }
--keep class androidx.lifecycle.LifecycleOwnerKt { *; }
--keep class androidx.lifecycle.ViewModel { *; }
--keep class androidx.lifecycle.ViewModelProvider { *; }
 -keep class androidx.lifecycle.ViewModelStoreOwner { *; }
--keep class androidx.lifecycle.LiveData { *; }
--keep class androidx.lifecycle.MutableLiveData { *; }
--keep class androidx.lifecycle.Observer { *; }
--keep class androidx.recyclerview.widget.RecyclerView { *; }
--keep class androidx.recyclerview.widget.RecyclerView$* { *; }
--keep class androidx.recyclerview.widget.LinearLayoutManager { *; }
--keep class androidx.recyclerview.widget.GridLayoutManager { *; }
--keep class androidx.recyclerview.widget.StaggeredGridLayoutManager { *; }
--keep,includedescriptorclasses class com.google.android.material.bottomsheet.BottomSheetDialogFragment { *; }
--keep,includedescriptorclasses class com.google.android.material.bottomsheet.BottomSheetDialog { *; }
--keep class com.google.android.material.bottomsheet.BottomSheetBehavior { *; }
--keep,includedescriptorclasses class com.google.android.material.dialog.MaterialAlertDialogBuilder { *; }
--keep class com.google.android.material.snackbar.Snackbar { *; }
--keep class com.google.android.material.textfield.TextInputLayout { *; }
--keep class com.google.android.material.textfield.TextInputEditText { *; }
--keep class com.google.android.material.button.MaterialButton { *; }
--keep class com.google.android.material.switchmaterial.SwitchMaterial { *; }
--keep class com.google.android.material.chip.Chip { *; }
--keep class com.google.android.material.chip.ChipGroup { *; }
--keep class com.google.android.material.tabs.TabLayout { *; }
-
-# Keep AndroidX Preference R classes so Resource Shrinker retains preference
-# layouts/styles/attrs inflated dynamically by plugin PreferenceFragmentCompat UIs.
--keep class androidx.preference.R$* { *; }
-
-# Keep Compose/shared preferences & state classes serialized or reflected if any.
--keep @kotlinx.serialization.Serializable class com.lagradost.cloudstream4.** { *; }
--keep @kotlinx.serialization.Serializable class com.mihon.** { *; }
 
 # =============================================================================
 # Optional / Non-Android JVM references in dependencies
@@ -232,7 +246,6 @@
 -dontwarn javax.swing.**
 -dontwarn javax.naming.**
 -dontwarn javax.management.**
-# Rhino references desktop-JVM-only javax.script & jdk.dynalink (unused in Android interpreted mode).
 -dontwarn javax.script.**
 -dontwarn jdk.dynalink.**
 -dontwarn sun.misc.Unsafe

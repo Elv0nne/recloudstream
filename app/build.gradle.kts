@@ -245,6 +245,11 @@ android {
                 "META-INF/*.SF",
                 "META-INF/io.netty.versions.properties",
                 "META-INF/services/javax.script.ScriptEngineFactory",
+                "META-INF/com/android/build/gradle/**",
+                "google/protobuf/**",
+                "org/mozilla/javascript/resources/Messages_*.properties",
+                "play-services-*.properties",
+                "kotlin-tooling-metadata.json",
                 "DebugProbesKt.bin",
             )
         }
