@@ -69,6 +69,11 @@ dependencies {
     androidRuntimeClasspath(libs.compose.ui.tooling)
 }
 
+composeCompiler {
+    includeSourceInformation.set(false)
+    includeTraceMarkers.set(false)
+}
+
 compose.resources {
     publicResClass = true
     packageOfResClass = "com.lagradost.cloudstream4.generated.resources"

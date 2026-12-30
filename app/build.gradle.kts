@@ -229,6 +229,8 @@ android {
             // Enables legacy JNI packaging to reduce APK size (similar to builds before minSdk 23).
             // Note: This may increase app startup time slightly.
             useLegacyPackaging = true
+            // Zipline QuickJS native lib is unused by app, cs347, and animevietsub.
+            excludes += "lib/*/libquickjs.so"
         }
         resources {
             // Strip only dead license/signature/debug-probe metadata; keep kotlin_module,
@@ -373,6 +375,11 @@ tasks.register<Jar>("makeJar") {
     )
     destinationDirectory.set(layout.buildDirectory)
     archiveBaseName = "classes"
+}
+
+composeCompiler {
+    includeSourceInformation.set(false)
+    includeTraceMarkers.set(false)
 }
 
 tasks.withType<KotlinJvmCompile> {
