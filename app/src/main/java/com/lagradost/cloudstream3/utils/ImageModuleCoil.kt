@@ -34,6 +34,7 @@ import coil3.util.DebugLogger
 import com.lagradost.cloudstream3.BuildConfig
 import com.lagradost.cloudstream3.USER_AGENT
 import com.lagradost.cloudstream3.network.buildDefaultClient
+import com.lagradost.cloudstream3.utils.AppContextUtils.isLowRamDevice
 import okio.Path.Companion.toOkioPath
 import java.io.File
 import java.nio.ByteBuffer
@@ -50,8 +51,7 @@ object ImageLoader {
         val isTvLayout = com.lagradost.cloudstream3.ui.settings.Globals.isLayout(
             com.lagradost.cloudstream3.ui.settings.Globals.TV
         )
-        val isLowRam = (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)
-            ?.isLowRamDevice == true
+        val isLowRam = context.isLowRamDevice()
         val memoryPercent = when {
             isLowRam -> 0.10
             isTvLayout -> 0.15
@@ -71,12 +71,18 @@ object ImageLoader {
             .diskCachePolicy(CachePolicy.ENABLED)
             .networkCachePolicy(CachePolicy.ENABLED)
             .memoryCache {
-                MemoryCache.Builder().maxSizePercent(
-                    context,
-                    memoryPercent
-                )
-                    .strongReferencesEnabled(true)
-                    .build()
+                val builder = MemoryCache.Builder().strongReferencesEnabled(true)
+                if (isLowRam) {
+                    // Hard 36 MiB cap on 1-2 GB RAM 32-bit TVs (even with largeHeap="true") to prevent lmkd kills
+                    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                    val heapMb = (am?.largeMemoryClass ?: 128).toLong()
+                    val targetBytes = minOf(heapMb * 1024L * 1024L / 10L, 36L * 1024L * 1024L)
+                        .coerceAtLeast(16L * 1024L * 1024L)
+                    builder.maxSizeBytes(targetBytes)
+                } else {
+                    builder.maxSizePercent(context, memoryPercent)
+                }
+                builder.build()
             }
             .diskCache {
                 DiskCache.Builder()

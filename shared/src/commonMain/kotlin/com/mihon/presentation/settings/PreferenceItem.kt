@@ -2,6 +2,7 @@ package com.mihon.presentation.settings
 
 import com.mihon.presentation.settings.widget.ColorPreferenceWidget
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -13,9 +14,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -39,6 +42,9 @@ import kotlinx.coroutines.withContext
 val LocalPreferenceHighlighted = compositionLocalOf(structuralEqualityPolicy()) { false }
 val LocalPreferenceMinHeight = compositionLocalOf(structuralEqualityPolicy()) { 56.dp }
 
+private val PreferenceEnterTransition = expandVertically(tween(140)) + fadeIn(tween(140))
+private val PreferenceExitTransition = shrinkVertically(tween(140)) + fadeOut(tween(140))
+
 @Composable
 fun StatusWrapper(
     item: Preference.PreferenceItem<*, *>,
@@ -47,17 +53,35 @@ fun StatusWrapper(
 ) {
     val enabled = item.enabled
     val highlighted = item.title == highlightKey
-    AnimatedVisibility(
-        visible = enabled,
-        enter = expandVertically() + fadeIn(),
-        exit = shrinkVertically() + fadeOut(),
-        content = {
+    var animateVisibility by remember { mutableStateOf(!enabled) }
+    if (!enabled && !animateVisibility) {
+        animateVisibility = true
+    }
+    if (!animateVisibility) {
+        if (highlighted) {
             CompositionLocalProvider(
-                LocalPreferenceHighlighted provides highlighted,
+                LocalPreferenceHighlighted provides true,
                 content = content,
             )
-        },
-    )
+        } else {
+            content()
+        }
+    } else {
+        AnimatedVisibility(
+            visible = enabled,
+            enter = PreferenceEnterTransition,
+            exit = PreferenceExitTransition,
+        ) {
+            if (highlighted) {
+                CompositionLocalProvider(
+                    LocalPreferenceHighlighted provides true,
+                    content = content,
+                )
+            } else {
+                content()
+            }
+        }
+    }
 }
 
 @Composable

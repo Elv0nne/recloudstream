@@ -3,6 +3,7 @@ package com.lagradost.cloudstream3.ui.search
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import com.lagradost.cloudstream3.CloudStreamApp
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.databinding.SearchResultGridBinding
 import com.lagradost.cloudstream3.databinding.SearchResultGridExpandedBinding
@@ -13,6 +14,7 @@ import com.lagradost.cloudstream3.ui.ViewHolderState
 import com.lagradost.cloudstream3.ui.newSharedPool
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
+import com.lagradost.cloudstream3.utils.AppContextUtils.isLowRamDevice
 import com.lagradost.cloudstream3.utils.UIHelper.isBottomLayout
 import kotlin.math.roundToInt
 
@@ -43,8 +45,14 @@ class SearchAdapter(
     }
 })) {
     companion object {
-        val sharedPool =
-            newSharedPool { setMaxRecycledViews(CONTENT, if (isLayout(TV)) 40 else 16) }
+        val sharedPool = newSharedPool {
+            val maxViews = when {
+                !isLayout(TV) -> 16
+                CloudStreamApp.context?.isLowRamDevice() == true -> 24
+                else -> 36
+            }
+            setMaxRecycledViews(CONTENT, maxViews)
+        }
     }
 
     var hasNext: Boolean = false
@@ -70,6 +78,7 @@ class SearchAdapter(
     }
 
     override fun onClearView(holder: ViewHolderState<Any>) {
+        SearchResultBuilder.resetTvFocusScale(holder.itemView)
         clearImage(
             when (val binding = holder.view) {
                 is SearchResultGridExpandedBinding -> binding.imageView

@@ -434,11 +434,14 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             }
 
 
+        private val centerRect = Rect()
+
         fun centerView(view: View?) {
             if (view == null) return
             try {
                 if (BuildConfig.DEBUG) Log.v(TAG, "centerView: $view")
-                val r = Rect(0, 0, 0, 0)
+                val r = centerRect
+                r.setEmpty()
                 view.getDrawingRect(r)
                 val x = r.centerX()
                 val y = r.centerY()
@@ -868,9 +871,12 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
     /** kinda dirty, however it signals that we should use the watch status as sync or not*/
     var isLocalList: Boolean = false
     override fun onCreateView(name: String, context: Context, attrs: AttributeSet): View? {
-
-        viewModel = ViewModelProvider(this)[ResultViewModel2::class.java]
-        syncViewModel = ViewModelProvider(this)[SyncViewModel::class.java]
+        if (!::viewModel.isInitialized) {
+            viewModel = ViewModelProvider(this)[ResultViewModel2::class.java]
+        }
+        if (!::syncViewModel.isInitialized) {
+            syncViewModel = ViewModelProvider(this)[SyncViewModel::class.java]
+        }
 
         return super.onCreateView(name, context, attrs)
     }
@@ -1331,8 +1337,14 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                         R.id.result_episodes_show_button,
                     )
 
-                    newLocalBinding.root.viewTreeObserver.addOnGlobalFocusChangeListener { _, newFocus ->
-                        if (exceptionButtons.contains(newFocus?.id)) return@addOnGlobalFocusChangeListener
+                    newLocalBinding.root.viewTreeObserver.addOnGlobalFocusChangeListener { oldFocus, newFocus ->
+                        if (newFocus == null || exceptionButtons.contains(newFocus.id)) return@addOnGlobalFocusChangeListener
+                        val parent = newFocus.parent
+                        if (oldFocus != null && oldFocus.parent === parent &&
+                            (parent as? RecyclerView)?.layoutManager?.canScrollHorizontally() == true
+                        ) {
+                            return@addOnGlobalFocusChangeListener
+                        }
                         centerView(newFocus)
                     }
                 }

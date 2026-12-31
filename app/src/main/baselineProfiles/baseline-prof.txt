@@ -1,6 +1,6 @@
-# Baseline Profile for CloudStream on 32-bit armeabi-v7a Android TV
-# Focuses AOT compilation on cold start, Home/Search/Result TV navigation,
-# Coil poster decoding, Compose Settings, and Media3 video playback.
+# Baseline Profile for CloudStream on 32-bit armeabi-v7a Android TV (API 31 speed-profile AOT)
+# Focuses AOT compilation on cold start, Home/D-pad Poster navigation,
+# Settings (Compose + Preferences), Search, Coil decoding, and Media3 video playback.
 
 # Cold start & core app lifecycle
 Lcom/lagradost/cloudstream3/CloudStreamApp*;
@@ -20,7 +20,7 @@ HSPLcom/lagradost/cloudstream3/utils/AppContextUtils*;->**(**)**
 Lcom/lagradost/cloudstream3/utils/UIHelper*;
 HSPLcom/lagradost/cloudstream3/utils/UIHelper*;->**(**)**
 
-# Network & Coil image pipeline
+# Network & Coil image pipeline (View + Compose)
 Lcom/lagradost/cloudstream3/network/RequestsHelper*;
 HSPLcom/lagradost/cloudstream3/network/RequestsHelper*;->**(**)**
 Lcom/lagradost/cloudstream3/utils/ImageLoader*;
@@ -31,8 +31,12 @@ Lcoil3/request/**;
 HSPLcoil3/request/**->**(**)**
 Lcoil3/memory/**;
 HSPLcoil3/memory/**->**(**)**
+Lcoil3/size/**;
+HSPLcoil3/size/**->**(**)**
+Lcoil3/compose/**;
+HSPLcoil3/compose/**->**(**)**
 
-# TV Home, Search & Result lists
+# TV Home, Search, QuickSearch & Result lists
 Lcom/lagradost/cloudstream3/ui/BaseAdapter*;
 HSPLcom/lagradost/cloudstream3/ui/BaseAdapter*;->**(**)**
 Lcom/lagradost/cloudstream3/ui/NoStateAdapter*;
@@ -45,6 +49,14 @@ Lcom/lagradost/cloudstream3/ui/search/SearchAdapter*;
 HSPLcom/lagradost/cloudstream3/ui/search/SearchAdapter*;->**(**)**
 Lcom/lagradost/cloudstream3/ui/search/SearchFragment*;
 HSPLcom/lagradost/cloudstream3/ui/search/SearchFragment*;->**(**)**
+Lcom/lagradost/cloudstream3/ui/search/SearchViewModel*;
+HSPLcom/lagradost/cloudstream3/ui/search/SearchViewModel*;->**(**)**
+Lcom/lagradost/cloudstream3/ui/search/SearchHistoryAdaptor*;
+HSPLcom/lagradost/cloudstream3/ui/search/SearchHistoryAdaptor*;->**(**)**
+Lcom/lagradost/cloudstream3/ui/search/SearchSuggestionAdapter*;
+HSPLcom/lagradost/cloudstream3/ui/search/SearchSuggestionAdapter*;->**(**)**
+Lcom/lagradost/cloudstream3/ui/quicksearch/QuickSearchFragment*;
+HSPLcom/lagradost/cloudstream3/ui/quicksearch/QuickSearchFragment*;->**(**)**
 Lcom/lagradost/cloudstream3/ui/result/LinearListLayout*;
 HSPLcom/lagradost/cloudstream3/ui/result/LinearListLayout*;->**(**)**
 Lcom/lagradost/cloudstream3/ui/result/ResultFragmentTv*;
@@ -52,11 +64,27 @@ HSPLcom/lagradost/cloudstream3/ui/result/ResultFragmentTv*;->**(**)**
 Lcom/lagradost/cloudstream3/ui/result/EpisodeAdapter*;
 HSPLcom/lagradost/cloudstream3/ui/result/EpisodeAdapter*;->**(**)**
 
-# Settings & Preferences (Compose + SharedPreferences reactive store)
+# Settings & Preferences (Compose focus/modifiers + SharedPreferences reactive store)
 Lcom/lagradost/cloudstream3/ui/settings/Globals*;
 HSPLcom/lagradost/cloudstream3/ui/settings/Globals*;->**(**)**
+Lcom/lagradost/cloudstream3/ui/settings/SettingsFragment*;
+HSPLcom/lagradost/cloudstream3/ui/settings/SettingsFragment*;->**(**)**
+Lcom/lagradost/cloudstream3/ui/settings/SettingsFragmentScreen*;
+HSPLcom/lagradost/cloudstream3/ui/settings/SettingsFragmentScreen*;->**(**)**
+Lcom/lagradost/cloudstream3/ui/settings/SettingsGeneralScreen*;
+HSPLcom/lagradost/cloudstream3/ui/settings/SettingsGeneralScreen*;->**(**)**
+Lcom/lagradost/cloudstream3/ui/settings/SettingsPlayerScreen*;
+HSPLcom/lagradost/cloudstream3/ui/settings/SettingsPlayerScreen*;->**(**)**
+Lcom/lagradost/cloudstream3/ui/settings/SettingsUIScreen*;
+HSPLcom/lagradost/cloudstream3/ui/settings/SettingsUIScreen*;->**(**)**
+Lcom/lagradost/cloudstream3/ui/settings/SettingsUpdatesScreen*;
+HSPLcom/lagradost/cloudstream3/ui/settings/SettingsUpdatesScreen*;->**(**)**
+Lcom/lagradost/cloudstream3/ui/settings/SettingsAccountScreen*;
+HSPLcom/lagradost/cloudstream3/ui/settings/SettingsAccountScreen*;->**(**)**
 Lcom/lagradost/cloudstream4/AppSettings*;
 HSPLcom/lagradost/cloudstream4/AppSettings*;->**(**)**
+Lcom/lagradost/cloudstream4/compose/**;
+HSPLcom/lagradost/cloudstream4/compose/**->**(**)**
 Lcom/mihon/common/preference/**;
 HSPLcom/mihon/common/preference/**->**(**)**
 Lcom/mihon/material/**;

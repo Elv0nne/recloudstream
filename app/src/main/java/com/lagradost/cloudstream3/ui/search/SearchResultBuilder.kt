@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
 import android.view.View
+import android.view.animation.PathInterpolator
 import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -31,6 +32,10 @@ import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
 import com.lagradost.cloudstream3.utils.getImageFromDrawable
 
 object SearchResultBuilder {
+    private const val TV_FOCUS_SCALE = 1.05f
+    private const val TV_FOCUS_DURATION_MS = 140L
+    private val tvFocusInterpolator = PathInterpolator(0.4f, 0f, 0.2f, 1f)
+
     private val showCache: MutableMap<String, Boolean> = mutableMapOf()
     private var showSubCached: Boolean = false
     private var showDubCached: Boolean = false
@@ -40,6 +45,15 @@ object SearchResultBuilder {
     private var showRatingViewCached: Boolean = false
     private var cachedDubTintColor: Int = 0
     private var cachedDubTintList: ColorStateList? = null
+    private var cachedDubbedText: String? = null
+    private var cachedSubbedText: String? = null
+    private var cachedEpisodeFormat: String? = null
+
+    fun resetTvFocusScale(view: View) {
+        view.animate().cancel()
+        if (view.scaleX != 1f) view.scaleX = 1f
+        if (view.scaleY != 1f) view.scaleY = 1f
+    }
 
     private class CardViewRefs(itemView: View) {
         val cardView: ImageView = itemView.findViewById(R.id.imageView)
@@ -55,6 +69,12 @@ object SearchResultBuilder {
         val playImg: ImageView? = itemView.findViewById(R.id.search_item_download_play)
         val episodeText: TextView? = itemView.findViewById(R.id.episode_text)
         var tvConfigured: Boolean = false
+        var boundCallback: ((SearchClickCallback) -> Unit)? = null
+        var boundCard: SearchResponse? = null
+        var boundPosition: Int = 0
+        var dubBgRes: Int = 0
+        var subBgRes: Int = 0
+        var ratingBgRes: Int = 0
     }
 
     fun updateCache(context: Context?) {
@@ -70,6 +90,9 @@ object SearchResultBuilder {
         showEpisodeTextCached = showCache[context.getString(R.string.show_episode_text_key)] ?: false
         showHdCached = showCache[context.getString(R.string.show_hd_key)] ?: false
         showRatingViewCached = showCache[context.getString(R.string.show_rating_key)] ?: false
+        cachedDubbedText = context.getString(R.string.app_dubbed_text)
+        cachedSubbedText = context.getString(R.string.app_subbed_text)
+        cachedEpisodeFormat = context.getString(R.string.app_dub_sub_episode_text_format)
     }
 
     @SuppressLint("StringFormatInvalid")
@@ -98,17 +121,76 @@ object SearchResultBuilder {
         val playImg = refs.playImg
         val episodeText = refs.episodeText
 
-        // On TV, eliminate 10dp dynamic CardView drop shadows on 25-35 visible cards per frame
+        // On TV, eliminate 10dp dynamic CardView drop shadows & ripple overdraw, and attach listeners once per ViewHolder.
         if (!refs.tvConfigured) {
             refs.tvConfigured = true
             bg.isFocusable = false
             bg.isFocusableInTouchMode = false
+            val onClick = View.OnClickListener { view ->
+                val boundCard = refs.boundCard ?: return@OnClickListener
+                refs.boundCallback?.invoke(
+                    SearchClickCallback(
+                        if (boundCard is DataStoreHelper.ResumeWatchingResult) SEARCH_ACTION_PLAY_FILE else SEARCH_ACTION_LOAD,
+                        view,
+                        refs.boundPosition,
+                        boundCard
+                    )
+                )
+            }
+            val onLongClick = View.OnLongClickListener { view ->
+                val boundCard = refs.boundCard ?: return@OnLongClickListener true
+                refs.boundCallback?.invoke(
+                    SearchClickCallback(
+                        SEARCH_ACTION_SHOW_METADATA,
+                        view,
+                        refs.boundPosition,
+                        boundCard
+                    )
+                )
+                true
+            }
             if (isLayout(TV)) {
                 bg.cardElevation = 0f
                 bg.elevation = 0f
+                cardView.foreground = null
                 itemView.isFocusableInTouchMode = true
                 itemView.isFocusable = true
+            } else {
+                bg.setOnClickListener(onClick)
+                bg.setOnLongClickListener(onLongClick)
             }
+            itemView.setOnClickListener(onClick)
+            itemView.setOnLongClickListener(onLongClick)
+            itemView.setOnFocusChangeListener { view, hasFocus ->
+                if (isLayout(TV)) {
+                    view.animate().cancel()
+                    val targetScale = if (hasFocus) TV_FOCUS_SCALE else 1.0f
+                    view.animate()
+                        .scaleX(targetScale)
+                        .scaleY(targetScale)
+                        .setDuration(TV_FOCUS_DURATION_MS)
+                        .setInterpolator(tvFocusInterpolator)
+                        .start()
+                }
+                if (hasFocus) {
+                    val boundCard = refs.boundCard ?: return@setOnFocusChangeListener
+                    refs.boundCallback?.invoke(
+                        SearchClickCallback(
+                            SEARCH_ACTION_FOCUSED,
+                            view,
+                            refs.boundPosition,
+                            boundCard
+                        )
+                    )
+                }
+            }
+        }
+
+        refs.boundCallback = clickCallback
+        refs.boundCard = card
+        refs.boundPosition = position
+        if (isLayout(TV) && !itemView.isFocused) {
+            resetTvFocusScale(itemView)
         }
 
         // Do logic
@@ -184,69 +266,12 @@ object SearchResultBuilder {
             }
         } else cardView.loadImage(R.drawable.default_cover)
 
-        fun click(view: View?) {
-            clickCallback.invoke(
-                SearchClickCallback(
-                    if (card is DataStoreHelper.ResumeWatchingResult) SEARCH_ACTION_PLAY_FILE else SEARCH_ACTION_LOAD,
-                    view ?: return,
-                    position,
-                    card
-                )
-            )
-        }
-
-        fun longClick(view: View?) {
-            clickCallback.invoke(
-                SearchClickCallback(
-                    SEARCH_ACTION_SHOW_METADATA,
-                    view ?: return,
-                    position,
-                    card
-                )
-            )
-        }
-
-        fun focus(view: View?, focus: Boolean) {
-            if (focus) {
-                clickCallback.invoke(
-                    SearchClickCallback(
-                        SEARCH_ACTION_FOCUSED,
-                        view ?: return,
-                        position,
-                        card
-                    )
-                )
-            }
-        }
-
-        if (!isLayout(TV)) {
-            bg.setOnClickListener {
-                click(it)
-            }
-            bg.setOnLongClickListener {
-                longClick(it)
-                return@setOnLongClickListener true
-            }
-        }
-
-        itemView.setOnClickListener {
-            click(it)
-        }
         if (nextFocusUp != null) {
             itemView.nextFocusUpId = nextFocusUp
         }
 
         if (nextFocusDown != null) {
             itemView.nextFocusDownId = nextFocusDown
-        }
-
-        itemView.setOnLongClickListener {
-            longClick(it)
-            return@setOnLongClickListener true
-        }
-
-        itemView.setOnFocusChangeListener { view, b ->
-            focus(view, b)
         }
 
         when (card) {
@@ -286,24 +311,29 @@ object SearchResultBuilder {
                     }
                 }
 
-                val dubEpisodes = card.episodes[DubStatus.Dubbed]
-                val subEpisodes = card.episodes[DubStatus.Subbed]
-
-                textIsDub?.apply {
-                    val dubText = context.getString(R.string.app_dubbed_text)
-                    text = if (dubEpisodes != null && dubEpisodes > 0) {
-                        context.getString(R.string.app_dub_sub_episode_text_format)
-                            .format(dubText, dubEpisodes)
+                if (textIsDub != null && textIsDub.isVisible) {
+                    val dubEpisodes = card.episodes[DubStatus.Dubbed]
+                    val dubText = cachedDubbedText
+                        ?: textIsDub.context.getString(R.string.app_dubbed_text).also { cachedDubbedText = it }
+                    textIsDub.text = if (dubEpisodes != null && dubEpisodes > 0) {
+                        val fmt = cachedEpisodeFormat
+                            ?: textIsDub.context.getString(R.string.app_dub_sub_episode_text_format)
+                                .also { cachedEpisodeFormat = it }
+                        fmt.format(dubText, dubEpisodes)
                     } else {
                         dubText
                     }
                 }
 
-                textIsSub?.apply {
-                    val subText = context.getString(R.string.app_subbed_text)
-                    text = if (subEpisodes != null && subEpisodes > 0) {
-                        context.getString(R.string.app_dub_sub_episode_text_format)
-                            .format(subText, subEpisodes)
+                if (textIsSub != null && textIsSub.isVisible) {
+                    val subEpisodes = card.episodes[DubStatus.Subbed]
+                    val subText = cachedSubbedText
+                        ?: textIsSub.context.getString(R.string.app_subbed_text).also { cachedSubbedText = it }
+                    textIsSub.text = if (subEpisodes != null && subEpisodes > 0) {
+                        val fmt = cachedEpisodeFormat
+                            ?: textIsSub.context.getString(R.string.app_dub_sub_episode_text_format)
+                                .also { cachedEpisodeFormat = it }
+                        fmt.format(subText, subEpisodes)
                     } else {
                         subText
                     }
@@ -326,14 +356,30 @@ object SearchResultBuilder {
             else -> null
         }
         if (firstBox != null && lastBox != null) {
-            if (firstBox === lastBox) {
-                firstBox.setBackgroundResource(R.drawable.bg_color_both)
-            } else {
-                firstBox.setBackgroundResource(R.drawable.bg_color_top)
-                if (textIsSub?.isVisible == true && textIsSub !== firstBox && textIsSub !== lastBox) {
-                    textIsSub.setBackgroundResource(R.drawable.bg_color_center)
+            fun setBadgeBg(target: TextView, resId: Int) {
+                when {
+                    target === textIsDub && refs.dubBgRes != resId -> {
+                        refs.dubBgRes = resId
+                        target.setBackgroundResource(resId)
+                    }
+                    target === textIsSub && refs.subBgRes != resId -> {
+                        refs.subBgRes = resId
+                        target.setBackgroundResource(resId)
+                    }
+                    target === rating && refs.ratingBgRes != resId -> {
+                        refs.ratingBgRes = resId
+                        target.setBackgroundResource(resId)
+                    }
                 }
-                lastBox.setBackgroundResource(R.drawable.bg_color_bottom)
+            }
+            if (firstBox === lastBox) {
+                setBadgeBg(firstBox, R.drawable.bg_color_both)
+            } else {
+                setBadgeBg(firstBox, R.drawable.bg_color_top)
+                if (textIsSub?.isVisible == true && textIsSub !== firstBox && textIsSub !== lastBox) {
+                    setBadgeBg(textIsSub, R.drawable.bg_color_center)
+                }
+                setBadgeBg(lastBox, R.drawable.bg_color_bottom)
             }
         }
         if (textIsDub != null && textIsDub.isVisible) {

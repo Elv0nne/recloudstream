@@ -21,9 +21,12 @@ import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 
 
 data class ExpandableSearchList(
@@ -79,6 +82,7 @@ class SearchViewModel : ViewModel() {
         isQuickSearch: Boolean = false,
     ) {
         currentSearchIndex++
+        suggestionJob?.cancel()
         onGoingSearch?.cancel()
         onGoingSearch = search(query, providersActive, ignoreSettings, isQuickSearch)
     }
@@ -222,25 +226,49 @@ class SearchViewModel : ViewModel() {
             lastQuery = query
 
             withContext(Dispatchers.IO) { // This interrupts UI otherwise
-                repos.filter { a ->
+                val activeRepos = repos.filter { a ->
                     (ignoreSettings || (providersActive.isEmpty() || providersActive.contains(a.name))) && (!isQuickSearch || a.hasQuickSearch)
-                }.amap { a -> // Parallel
-                    val search = if (isQuickSearch) a.quickSearch(query) else a.search(query, 1)
-                    if (currentSearchIndex != currentIndex) return@amap
-                    if (search is Resource.Success) {
-                        val searchValue = search.value
-                        expandableSearches[a.name] =
-                            ExpandableSearchList(searchValue.items, 1, searchValue.hasNext)
+                }
+                val dirty = AtomicBoolean(false)
+                val emittedFirst = AtomicBoolean(false)
+
+                coroutineScope {
+                    val flusher = launch {
+                        while (isActive && currentSearchIndex == currentIndex) {
+                            delay(150L)
+                            if (currentSearchIndex == currentIndex && dirty.compareAndSet(true, false)) {
+                                _currentSearch.postValue(expandableSearches.toMap())
+                            }
+                        }
                     }
 
-                    _currentSearch.postValue(expandableSearches.toMap())
+                    try {
+                        activeRepos.amap { a -> // Parallel
+                            val search = if (isQuickSearch) a.quickSearch(query) else a.search(query, 1)
+                            if (currentSearchIndex != currentIndex) return@amap
+                            if (search is Resource.Success && search.value.items.isNotEmpty()) {
+                                val searchValue = search.value
+                                expandableSearches[a.name] =
+                                    ExpandableSearchList(searchValue.items, 1, searchValue.hasNext)
+                                if (emittedFirst.compareAndSet(false, true)) {
+                                    _currentSearch.postValue(expandableSearches.toMap())
+                                } else {
+                                    dirty.set(true)
+                                }
+                            }
+                        }
+                    } finally {
+                        flusher.cancel()
+                    }
                 }
 
                 if (currentSearchIndex != currentIndex) return@withContext // this should prevent rewrite of existing data bug
 
                 val snapshot = expandableSearches.toMap()
                 _currentSearch.postValue(snapshot)
-                val list = bundleSearch(snapshot)
+                val list = withContext(Dispatchers.Default) {
+                    bundleSearch(snapshot)
+                }
 
                 _searchResponse.postValue(Resource.Success(list))
             }

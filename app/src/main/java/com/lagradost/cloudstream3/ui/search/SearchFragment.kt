@@ -20,6 +20,7 @@ import androidx.appcompat.widget.SearchView
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.fragment.app.activityViewModels
+import androidx.lifecycle.lifecycleScope
 import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -65,7 +66,6 @@ import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLandscape
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.filterProviderByPreferredMedia
-import com.lagradost.cloudstream3.utils.AppContextUtils.filterSearchResultByFilmQuality
 import com.lagradost.cloudstream3.utils.AppContextUtils.getApiProviderLangSettings
 import com.lagradost.cloudstream3.utils.AppContextUtils.getApiSettings
 import com.lagradost.cloudstream3.utils.AppContextUtils.ownHide
@@ -82,8 +82,13 @@ import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
 import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
 import com.lagradost.cloudstream3.utils.UIHelper.hideKeyboard
+import com.lagradost.cloudstream4.AppSettings
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
-import java.util.concurrent.locks.ReentrantLock
 
 class SearchFragment : BaseFragment<FragmentSearchBinding>(
     BaseFragment.BindingCreator.Bind(FragmentSearchBinding::bind)
@@ -141,7 +146,11 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         return super.onCreateView(inflater, container, savedInstanceState)
     }
 
+    private var searchSortJob: Job? = null
+
     override fun onDestroyView() {
+        searchSortJob?.cancel()
+        searchSortJob = null
         hideKeyboard()
         bottomSheetDialog?.ownHide()
         activity?.detachBackPressedCallback("SearchFragment")
@@ -461,6 +470,13 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     searchAutofitResults.isVisible = !showHistory && !isAdvancedSearch
                     // Hide suggestions when showing history or showing search results
                     searchSuggestionsRecycler.isVisible = !showHistory && isSearchSuggestionsEnabled
+                    if (!isLayout(PHONE) && !searchSuggestionsRecycler.isVisible) {
+                        tvtypesChipsScroll.tvtypesChips.root.nextFocusDownId = when {
+                            showHistory -> R.id.search_history_recycler
+                            isAdvancedSearch -> R.id.search_master_recycler
+                            else -> R.id.search_autofit_results
+                        }
+                    }
                 }
 
                 return true
@@ -495,44 +511,52 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             }
         }
 
-        val listLock = ReentrantLock()
         observe(searchViewModel.currentSearch) { list ->
-            try {
-                // https://stackoverflow.com/questions/6866238/concurrent-modification-exception-adding-to-an-arraylist
-                listLock.lock()
+            searchSortJob?.cancel()
+            if (list.isEmpty()) {
+                (this@SearchFragment.binding?.searchMasterRecycler?.adapter as? ParentItemAdapter)?.submitList(emptyList())
+                return@observe
+            }
+            val appCtx = context?.applicationContext
+            val snapshot = list.entries.map { (providerName, providerData) ->
+                Triple(providerName, providerData.list, providerData.currentPage to providerData.hasNext)
+            }
+            searchSortJob = viewLifecycleOwner.lifecycleScope.launch(Dispatchers.Default) {
+                try {
+                    val pinnedOrder = DataStoreHelper.pinnedProviders
+                    val pinnedIndexMap = HashMap<String, Int>(pinnedOrder.size)
+                    for (i in pinnedOrder.indices) {
+                        pinnedIndexMap[pinnedOrder[pinnedOrder.lastIndex - i]] = i
+                    }
+                    val filteredQualities = appCtx?.let { AppSettings(it).ui.filterQuality.get() }
+                        ?: emptySet()
 
-                val pinnedOrder = DataStoreHelper.pinnedProviders.reversedArray()
-
-                val sortedList = list.toList().sortedWith(compareBy { (providerName, _) ->
-                    val index = pinnedOrder.indexOf(providerName)
-                    if (index == -1) Int.MAX_VALUE else index
-                })
-
-                (binding.searchMasterRecycler.adapter as? ParentItemAdapter)?.apply {
-                    val newItems = sortedList.map { (providerName, providerData) ->
-                        val dataList = providerData.list
-                        val dataListFiltered =
-                            context?.filterSearchResultByFilmQuality(dataList) ?: dataList
-
-                        val homePageList = HomePageList(
-                            providerName,
-                            dataListFiltered
-                        )
-
+                    val sortedEntries = snapshot.sortedBy { (providerName, _, _) ->
+                        pinnedIndexMap[providerName] ?: Int.MAX_VALUE
+                    }
+                    val newItems = sortedEntries.map { (providerName, dataList, pageInfo) ->
+                        val dataListFiltered = if (filteredQualities.isNotEmpty() && dataList.isNotEmpty()) {
+                            dataList.filter { item ->
+                                val q = item.quality
+                                q == null || !filteredQualities.contains(q)
+                            }
+                        } else {
+                            dataList
+                        }
                         HomeViewModel.ExpandableHomepageList(
-                            homePageList,
-                            providerData.currentPage,
-                            providerData.hasNext
+                            HomePageList(providerName, dataListFiltered),
+                            pageInfo.first,
+                            pageInfo.second
                         )
                     }
-
-                    submitList(newItems)
-                    //notifyDataSetChanged()
+                    if (!isActive) return@launch
+                    withContext(Dispatchers.Main) {
+                        if (!isActive) return@withContext
+                        (this@SearchFragment.binding?.searchMasterRecycler?.adapter as? ParentItemAdapter)?.submitList(newItems)
+                    }
+                } catch (e: Exception) {
+                    logError(e)
                 }
-            } catch (e: Exception) {
-                logError(e)
-            } finally {
-                listLock.unlock()
             }
         }
 
@@ -696,8 +720,12 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                         searchViewModel.clearSuggestions()
                     }
                 } else {
-                    // Reset to default focus target (history)
-                    binding.tvtypesChipsScroll.tvtypesChips.root.nextFocusDownId = R.id.search_history_recycler
+                    // Reset to the currently visible list so D-pad Down doesn't lose focus
+                    binding.tvtypesChipsScroll.tvtypesChips.root.nextFocusDownId = when {
+                        binding.searchHistoryRecycler.isVisible -> R.id.search_history_recycler
+                        binding.searchMasterRecycler.isVisible -> R.id.search_master_recycler
+                        else -> R.id.search_autofit_results
+                    }
                     // Detach back button callback when no suggestions
                     activity?.detachBackPressedCallback("SearchFragment")
                 }

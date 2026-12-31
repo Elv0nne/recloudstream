@@ -4,6 +4,7 @@ import android.animation.ObjectAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Activity.RESULT_CANCELED
+import android.app.ActivityManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
@@ -805,6 +806,29 @@ object AppContextUtils {
             )
         }
         return currentAudioFocusChangeListener
+    }
+
+    @Volatile
+    private var cachedLowRamDevice: Boolean? = null
+
+    /**
+     * Returns true on Android Go / low-RAM devices OR real 1-2 GB RAM 32-bit TV boxes
+     * whose OEMs did not set ro.config.low_ram=true.
+     */
+    fun Context.isLowRamDevice(): Boolean {
+        cachedLowRamDevice?.let { return it }
+        val am = applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val lowRam = if (am == null) {
+            false
+        } else if (am.isLowRamDevice) {
+            true
+        } else {
+            val info = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(info)
+            info.totalMem in 1L..(2400L * 1024L * 1024L)
+        }
+        cachedLowRamDevice = lowRam
+        return lowRam
     }
 
     @Volatile

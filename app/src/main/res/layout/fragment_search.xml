@@ -124,6 +124,7 @@
         android:layout_height="match_parent"
 
         android:background="?attr/primaryBlackBackground"
+        android:clipChildren="false"
         android:clipToPadding="false"
         android:descendantFocusability="afterDescendants"
         android:nextFocusLeft="@id/nav_rail_view"
@@ -141,6 +142,9 @@
         android:layout_height="match_parent"
 
         android:background="?attr/primaryBlackBackground"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:paddingVertical="4dp"
         android:descendantFocusability="afterDescendants"
 
         android:nextFocusLeft="@id/nav_rail_view"

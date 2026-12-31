@@ -5,7 +5,9 @@ import android.content.ActivityNotFoundException
 import android.os.Bundle
 import androidx.activity.result.ActivityResultLauncher
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -49,6 +51,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -314,7 +317,11 @@ object SettingsFragmentScreen : Screen {
     fun SettingsSearch(textFieldState: TextFieldState) {
         var hasFocus by remember { mutableStateOf(false) }
         var isWritable by remember { mutableStateOf(false) }
-        val focusProgress by animateFloatAsState(targetValue = if (hasFocus) 1.0f else 0.0f)
+        val focusProgress = animateFloatAsState(
+            targetValue = if (hasFocus) 1.0f else 0.0f,
+            animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
+            label = "searchFocus",
+        )
         val focusManager = LocalFocusManager.current
         val focusRequester = remember { FocusRequester() }
         val isTv = isLayout(TV)
@@ -334,7 +341,12 @@ object SettingsFragmentScreen : Screen {
             lineLimits = TextFieldLineLimits.SingleLine,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp - 12.dp * focusProgress)
+                .padding(horizontal = 16.dp)
+                .graphicsLayer {
+                    val s = 1f + 0.02f * focusProgress.value
+                    scaleX = s
+                    scaleY = s
+                }
                 .focusOutline(enabled = isTv, CircleShape)
                 .onFocusChanged { newFocus ->
                     hasFocus = newFocus.hasFocus

@@ -38,7 +38,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -54,7 +53,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.lagradost.cloudstream4.compose.whiteOutline
+import com.lagradost.cloudstream4.compose.focusOutline
 import com.lagradost.cloudstream4.generated.resources.Res
 import com.lagradost.cloudstream4.generated.resources.arrow_downward
 import com.lagradost.cloudstream4.generated.resources.arrow_upward
@@ -224,7 +223,6 @@ fun BaseSliderItem(
     icon: Painter? = null,
     onValueChangeFinished: (() -> Unit)? = null,
 ) {
-    var hasFocus by remember { mutableStateOf(false) }
     var isDragging by remember { mutableStateOf(false) }
     var pendingCommit by remember { mutableStateOf<Int?>(null) }
     var commitSeq by remember { mutableIntStateOf(0) }
@@ -310,7 +308,7 @@ fun BaseSliderItem(
     }
 
     Column(
-        modifier = Modifier.whiteOutline(hasFocus)
+        modifier = Modifier.focusOutline()
             .fillMaxWidth()
             .then(modifier),
         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -352,9 +350,6 @@ fun BaseSliderItem(
         }
         Slider(
             modifier = Modifier
-                .onFocusChanged { newFocus ->
-                    hasFocus = newFocus.hasFocus
-                }
                 .onPreviewKeyEvent { keyEvent ->
                     val dirMultiplier = if (isRtl) -1 else 1
                     val key = keyEvent.key

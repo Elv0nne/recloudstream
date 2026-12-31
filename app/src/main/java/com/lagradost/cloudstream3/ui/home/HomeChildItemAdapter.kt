@@ -7,6 +7,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.preference.PreferenceManager
 import androidx.viewbinding.ViewBinding
+import com.lagradost.cloudstream3.CloudStreamApp
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.databinding.HomeRemoveGridBinding
@@ -23,6 +24,7 @@ import com.lagradost.cloudstream3.ui.search.SearchResultBuilder
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
+import com.lagradost.cloudstream3.utils.AppContextUtils.isLowRamDevice
 import com.lagradost.cloudstream3.utils.UIHelper.isBottomLayout
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
 
@@ -69,7 +71,7 @@ class ResumeItemAdapter(
     }
 
     override fun onClearView(holder: ViewHolderState<Boolean>) {
-        // Clear the image, idk if this saves ram or not, but I guess?
+        SearchResultBuilder.resetTvFocusScale(holder.itemView)
         clearImage(holder.view.root.findViewById(R.id.imageView))
     }
 
@@ -155,14 +157,27 @@ open class HomeChildItemAdapter(
             parent,
             false
         ) else HomeResultGridBinding.inflate(inflater, parent, false)
-        return HomeScrollViewHolderState(binding)
+        return HomeScrollViewHolderState(binding).also {
+            it.itemView.setTag(R.id.home_child_recyclerview, it)
+        }
+    }
+
+    override fun onClearView(holder: ViewHolderState<Boolean>) {
+        SearchResultBuilder.resetTvFocusScale(holder.itemView)
+        clearImage(holder.view.root.findViewById(R.id.imageView))
     }
 
     companion object {
         // The vast majority of the lag comes from creating the view
         // This simply shares the views between all HomeChildItemAdapter
-        val sharedPool =
-            newSharedPool { setMaxRecycledViews(CONTENT, if (isLayout(TV)) 48 else 24) }
+        val sharedPool = newSharedPool {
+            val maxViews = when {
+                !isLayout(TV) -> 24
+                CloudStreamApp.context?.isLowRamDevice() == true -> 28
+                else -> 40
+            }
+            setMaxRecycledViews(CONTENT, maxViews)
+        }
 
         var minPosterSize: Int = 0
         var maxPosterSize: Int = 0
@@ -203,6 +218,14 @@ open class HomeChildItemAdapter(
         }
     }
 
+    private val wrappedClickCallback: (SearchClickCallback) -> Unit = { click ->
+        // Reuse one callback per adapter to avoid allocating a closure on every onBindContent.
+        if (click.action == SEARCH_ACTION_LOAD) {
+            (click.view.getTag(R.id.home_child_recyclerview) as? HomeScrollViewHolderState)?.wasFocused = true
+        }
+        clickCallback(click)
+    }
+
     override fun onBindContent(
         holder: ViewHolderState<Boolean>,
         item: SearchResponse,
@@ -211,13 +234,7 @@ open class HomeChildItemAdapter(
         applyBinding(holder, position == 0)
 
         SearchResultBuilder.bind(
-            clickCallback = { click ->
-                // ok, so here we hijack the callback to fix the focus
-                when (click.action) {
-                    SEARCH_ACTION_LOAD -> (holder as? HomeScrollViewHolderState)?.wasFocused = true
-                }
-                clickCallback(click)
-            },
+            clickCallback = wrappedClickCallback,
             item,
             position,
             holder.itemView,
