@@ -9,6 +9,8 @@ import kotlinx.serialization.Serializable
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 @Serializable
 data class CachedSerializableSample(
@@ -56,5 +58,15 @@ class AppUtilsCacheTest {
         assertFails {
             parseJson("{invalid json", CachedSerializableSample::class)
         }
+    }
+
+    @Test
+    fun childPluginClassLoaderIsNeverPinnedInSerializerCache() {
+        val hostLoader = AppUtils::class.java.classLoader
+        val simulatedPluginLoader = object : ClassLoader(hostLoader) {}
+        assertTrue(AppUtils.isHostOrAncestorClassLoader(null))
+        assertTrue(AppUtils.isHostOrAncestorClassLoader(hostLoader))
+        assertTrue(AppUtils.isHostOrAncestorClassLoader(hostLoader?.parent))
+        assertFalse(AppUtils.isHostOrAncestorClassLoader(simulatedPluginLoader))
     }
 }

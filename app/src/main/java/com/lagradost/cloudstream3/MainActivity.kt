@@ -9,7 +9,6 @@ import android.content.SharedPreferences
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Rect
-import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.AttributeSet
@@ -32,6 +31,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.cardview.widget.CardView
 import androidx.core.content.edit
+import androidx.core.graphics.drawable.toDrawable
 import androidx.core.net.toUri
 import androidx.core.view.children
 import androidx.core.view.get
@@ -499,7 +499,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         super.onConfigurationChanged(newConfig)
         updateLocale() // android fucks me by chaining lang when rotating the phone
         updateTheme(this) // Update if system theme
-        window.setBackgroundDrawable(ColorDrawable(colorFromAttribute(R.attr.primaryBlackBackground)))
+        window.setBackgroundDrawable(colorFromAttribute(R.attr.primaryBlackBackground).toDrawable())
 
         val navHostFragment =
             supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
@@ -1363,7 +1363,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
         // Replace @drawable/splash_background with a solid theme background once content is set
         // to eliminate permanent splash-icon overdraw and logo bleed-through during fragment fades.
-        window.setBackgroundDrawable(ColorDrawable(colorFromAttribute(R.attr.primaryBlackBackground)))
+        window.setBackgroundDrawable(colorFromAttribute(R.attr.primaryBlackBackground).toDrawable())
 
         binding?.apply {
             fixSystemBarsPadding(

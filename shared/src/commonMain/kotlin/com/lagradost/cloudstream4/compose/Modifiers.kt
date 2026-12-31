@@ -115,6 +115,7 @@ private class FocusOutlineNode(
     var shape: Shape,
 ) : Modifier.Node(), FocusEventModifierNode, DrawModifierNode {
     private var isFocused = false
+    private var needsAlphaReset = false
     private val focusAlpha = Animatable(0f)
     private var animJob: Job? = null
 
@@ -137,14 +138,20 @@ private class FocusOutlineNode(
         animJob?.cancel()
         if (!isAttached) return
         invalidateDraw()
+        val shouldReset = needsAlphaReset
+        needsAlphaReset = false
         animJob = coroutineScope.launch {
+            val thisJob = coroutineContext[Job]
             try {
+                if (shouldReset && nowFocused) {
+                    focusAlpha.snapTo(0f)
+                }
                 focusAlpha.animateTo(
                     targetValue = if (nowFocused) 1f else 0f,
                     animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
                 )
             } finally {
-                if (!isFocused) {
+                if (animJob === thisJob) {
                     animJob = null
                 }
             }
@@ -155,6 +162,7 @@ private class FocusOutlineNode(
         animJob?.cancel()
         animJob = null
         isFocused = false
+        needsAlphaReset = true
     }
 
     override fun ContentDrawScope.draw() {

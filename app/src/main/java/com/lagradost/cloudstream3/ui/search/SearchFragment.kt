@@ -83,6 +83,7 @@ import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
 import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
 import com.lagradost.cloudstream3.utils.UIHelper.hideKeyboard
 import com.lagradost.cloudstream4.AppSettings
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
@@ -554,6 +555,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                         if (!isActive) return@withContext
                         (this@SearchFragment.binding?.searchMasterRecycler?.adapter as? ParentItemAdapter)?.submitList(newItems)
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     logError(e)
                 }

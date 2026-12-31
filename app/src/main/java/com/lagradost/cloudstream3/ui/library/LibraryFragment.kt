@@ -107,6 +107,7 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
     override fun onDestroyView() {
         searchCallback?.let { binding?.mainSearch?.removeCallbacks(it) }
         searchCallback = null
+        binding?.viewpager?.animate()?.cancel()
         binding?.libraryLoadingShimmer?.stopShimmer()
         loadingHandler?.removeCallbacksAndMessages(null)
         loadingHandler = null
@@ -432,7 +433,13 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                         // Since the animation to scroll multiple items is so much its better to just hide
                         // the viewpager briefly while jumping across distant tabs.
                         fun hideViewpager(distance: Int) {
-                            if (distance < 3 || isLayout(TV)) return
+                            if (distance < 3 || isLayout(TV)) {
+                                if (viewpager.alpha < 1f) {
+                                    viewpager.animate().cancel()
+                                    viewpager.alpha = 1f
+                                }
+                                return
+                            }
                             val fadeMs = (distance * 40L).coerceAtMost(180L)
                             viewpager.animate().cancel()
                             viewpager.animate()

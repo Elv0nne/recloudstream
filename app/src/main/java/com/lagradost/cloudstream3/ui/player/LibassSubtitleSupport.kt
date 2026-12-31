@@ -152,7 +152,7 @@ class LibassSubtitleSupport private constructor(
     private var selectedTrackId: String? = null
 
     @Volatile
-    private var videoTimeMs = 0L
+    private var videoTimeMs = Long.MIN_VALUE
 
     @Volatile
     private var videoWidth = 0
@@ -288,7 +288,14 @@ class LibassSubtitleSupport private constructor(
                 lastTrack = track
                 redraw = true
             }
-            LibassNative.renderFrame(renderer, track, videoTimeMs, bitmap, dirty, redraw)
+            LibassNative.renderFrame(
+                renderer,
+                track,
+                videoTimeMs.coerceAtLeast(0L),
+                bitmap,
+                dirty,
+                redraw
+            )
         }
 
         when (result) {

@@ -20,6 +20,7 @@ import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLandscape
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
+import com.lagradost.cloudstream3.utils.AppContextUtils.isLowRamDevice
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.attachBackPressedCallback
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.detachBackPressedCallback
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
@@ -160,7 +161,7 @@ class DownloadChildFragment : BaseFragment<FragmentChildDownloadsBinding>(
 
         binding.downloadChildList.apply {
             setHasFixedSize(true)
-            setItemViewCacheSize(20)
+            setItemViewCacheSize(if (context.isLowRamDevice()) 6 else 12)
             itemAnimator = null
             this.adapter = adapter
             setLinearListLayout(

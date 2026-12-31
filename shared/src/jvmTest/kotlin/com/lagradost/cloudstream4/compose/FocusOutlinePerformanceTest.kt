@@ -200,4 +200,63 @@ class FocusOutlinePerformanceTest {
             scene.close()
         }
     }
+
+    @Test
+    fun focusOutline_rapidFocusTogglesFadeOutCleanlyWithoutStuckOutline() {
+        val firstRequester = FocusRequester()
+        val secondRequester = FocusRequester()
+
+        val scene = ImageComposeScene(
+            width = 500,
+            height = 300,
+            density = Density(1f),
+        ) {
+            MaterialTheme {
+                CompositionLocalProvider(LocalFocusOutlineDefault provides true) {
+                    Column {
+                        BasePreferenceWidget(
+                            modifier = Modifier.focusRequester(firstRequester),
+                            title = "First",
+                            onClick = {},
+                        )
+                        BasePreferenceWidget(
+                            modifier = Modifier.focusRequester(secondRequester),
+                            title = "Second",
+                            onClick = {},
+                        )
+                    }
+                }
+            }
+        }
+
+        try {
+            var timeNs = 0L
+            fun pump(ms: Long = 16L) = scene.render(timeNs.also { timeNs += ms * 1_000_000L })
+
+            pump()
+            // Reach steady-state focus on second row as reference
+            secondRequester.requestFocus()
+            repeat(15) { pump(16L) }
+            val steadySecondPixels = pump().encodeToData()!!.bytes
+
+            // Rapidly ping-pong focus mid-animation before settling on second row
+            firstRequester.requestFocus()
+            pump(16L)
+            secondRequester.requestFocus()
+            pump(16L)
+            firstRequester.requestFocus()
+            pump(16L)
+            secondRequester.requestFocus()
+            repeat(15) { pump(16L) }
+
+            val afterRapidTogglePixels = pump().encodeToData()!!.bytes
+            assertEquals(
+                steadySecondPixels.toList(),
+                afterRapidTogglePixels.toList(),
+                "Rapid focus ping-pong must settle cleanly with zero stuck outline on first row",
+            )
+        } finally {
+            scene.close()
+        }
+    }
 }

@@ -10,8 +10,46 @@ import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import java.util.concurrent.TimeUnit
 
 
-class DownloaderTestImpl private constructor(builder: OkHttpClient.Builder) : Downloader() {
-    private val client: OkHttpClient = builder.readTimeout(30, TimeUnit.SECONDS).build()
+class DownloaderTestImpl private constructor(
+    private val customBuilder: OkHttpClient.Builder?
+) : Downloader() {
+    @Volatile
+    private var cachedBaseClient: OkHttpClient? = null
+
+    @Volatile
+    private var cachedClient: OkHttpClient? = null
+
+    private fun resolveClient(): OkHttpClient {
+        customBuilder?.let { builder ->
+            return cachedClient ?: synchronized(this) {
+                cachedClient ?: builder.readTimeout(30, TimeUnit.SECONDS).build().also {
+                    cachedClient = it
+                }
+            }
+        }
+        val currentBase = app.baseClient
+        val existing = cachedClient
+        if (existing != null && cachedBaseClient === currentBase) {
+            return existing
+        }
+        return synchronized(this) {
+            val latestBase = app.baseClient
+            val lockedExisting = cachedClient
+            if (lockedExisting != null && cachedBaseClient === latestBase) {
+                lockedExisting
+            } else {
+                latestBase.newBuilder()
+                    .cache(null)
+                    .readTimeout(30, TimeUnit.SECONDS)
+                    .build()
+                    .also {
+                        cachedBaseClient = latestBase
+                        cachedClient = it
+                    }
+            }
+        }
+    }
+
     override fun execute(request: Request): Response {
         val httpMethod: String = request.httpMethod()
         val url: String = request.url()
@@ -35,7 +73,7 @@ class DownloaderTestImpl private constructor(builder: OkHttpClient.Builder) : Do
                 requestBuilder.header(headerName, headerValueList[0])
             }
         }
-        client.newCall(requestBuilder.build()).execute().use { response ->
+        resolveClient().newCall(requestBuilder.build()).execute().use { response ->
             if (response.code == 429) {
                 throw ReCaptchaException("reCaptcha Challenge requested", url)
             }
@@ -58,14 +96,12 @@ class DownloaderTestImpl private constructor(builder: OkHttpClient.Builder) : Do
         /**
          * It's recommended to call exactly once in the entire lifetime of the application.
          *
-         * @param builder if null, default builder will be used
+         * @param builder if null, lazily derives from [app.baseClient] (inheriting shared pool, DoH, and Conscrypt)
          * @return a new instance of [DownloaderTestImpl]
          */
         fun init(builder: OkHttpClient.Builder?): DownloaderTestImpl? {
             return synchronized(this) {
-                DownloaderTestImpl(
-                    builder ?: app.baseClient.newBuilder().cache(null)
-                ).also { instance = it }
+                DownloaderTestImpl(builder).also { instance = it }
             }
         }
 

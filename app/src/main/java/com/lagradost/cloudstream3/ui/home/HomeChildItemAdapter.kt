@@ -203,16 +203,18 @@ open class HomeChildItemAdapter(
     }
 
     protected fun applyBinding(holder: ViewHolderState<Boolean>, isFirstItem: Boolean) {
+        val nextLeftId = if (isFirstItem) R.id.nav_rail_view else View.NO_ID
         when (val binding = holder.view) {
             is HomeResultGridBinding -> {
                 updateLayoutParms(binding.backgroundCard, setWidth, setHeight)
+                binding.root.nextFocusLeftId = nextLeftId
             }
 
             is HomeResultGridExpandedBinding -> {
                 updateLayoutParms(binding.backgroundCard, setWidth, setHeight)
-
-                binding.backgroundCard.nextFocusLeftId =
-                    if (isFirstItem) R.id.nav_rail_view else View.NO_ID
+                // On TV, holder.itemView (binding.root) is the focusable view while backgroundCard is not.
+                binding.root.nextFocusLeftId = nextLeftId
+                binding.backgroundCard.nextFocusLeftId = nextLeftId
             }
         }
     }
@@ -220,7 +222,15 @@ open class HomeChildItemAdapter(
     private val wrappedClickCallback: (SearchClickCallback) -> Unit = { click ->
         // Reuse one callback per adapter to avoid allocating a closure on every onBindContent.
         if (click.action == SEARCH_ACTION_LOAD) {
-            (click.view.getTag(R.id.home_child_recyclerview) as? HomeScrollViewHolderState)?.wasFocused = true
+            var v: View? = click.view
+            while (v != null) {
+                val state = v.getTag(R.id.home_child_recyclerview) as? HomeScrollViewHolderState
+                if (state != null) {
+                    state.wasFocused = true
+                    break
+                }
+                v = v.parent as? View
+            }
         }
         clickCallback(click)
     }

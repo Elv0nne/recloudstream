@@ -81,6 +81,8 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
 
     override fun onDestroyView() {
         binding?.resultLoading?.stopShimmer()
+        binding?.episodesShadow?.animate()?.cancel()
+        binding?.episodeHolderTv?.animate()?.cancel()
         loadingDialog?.dismissSafe(activity)
         loadingDialog = null
         popupDialog?.dismissSafe(activity)
@@ -240,9 +242,10 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
     }
 
     private fun toggleEpisodes(show: Boolean) {
+        val currentBinding = binding ?: return
         if (show == episodesDrawerVisible) return
         episodesDrawerVisible = show
-        binding?.apply {
+        currentBinding.apply {
             if (show) {
                 activity?.attachBackPressedCallback(this@ResultFragmentTv.toString()) {
                     toggleEpisodes(false)
@@ -414,12 +417,6 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
             resultRangeSelection.setAdapter()
             resultDubSelection.setAdapter()
             resultRecommendationsFilterSelection.setAdapter()
-            resultEpisodes.setHasFixedSize(true)
-            resultCastItems.setHasFixedSize(true)
-            resultSeasonSelection.setHasFixedSize(true)
-            resultRangeSelection.setHasFixedSize(true)
-            resultDubSelection.setHasFixedSize(true)
-            resultRecommendationsFilterSelection.setHasFixedSize(true)
             resultEpisodes.itemAnimator = null
             resultRecommendationsList.itemAnimator = null
             resultCastItems.itemAnimator = null

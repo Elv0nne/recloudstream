@@ -1319,7 +1319,7 @@ class CS3IPlayer : IPlayer {
 
         val isTvOrEmulator = isLayout(TV or EMULATOR)
         val isLowRam = if (isTvOrEmulator) context.isLowRamDevice() else false
-        val totalRamMb = if (isTvOrEmulator && cacheSize <= 0 && !isLowRam) getTotalRamMb(context) else 0L
+        val totalRamMb = if (isTvOrEmulator && !isLowRam) getTotalRamMb(context) else 0L
         val bufferConfig = computeBufferConfig(
             isTvOrEmulator = isTvOrEmulator,
             isLowRamDevice = isLowRam,

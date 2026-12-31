@@ -341,7 +341,11 @@ object UIHelper {
                 return tv.data
             }
             if (tv.resourceId != 0) {
-                return ContextCompat.getColor(this, tv.resourceId)
+                try {
+                    return ContextCompat.getColor(this, tv.resourceId)
+                } catch (_: Resources.NotFoundException) {
+                    // Fall through to styled attribute lookup for non-color resources
+                }
             }
         }
         var color = 0
@@ -357,6 +361,7 @@ object UIHelper {
         return Color.argb(alpha, color.red, color.green, color.blue)
     }
 
+    private const val MAX_PALETTE_CACHE_ENTRIES = 64
     var createPaletteAsyncCache: HashMap<String, Palette> = hashMapOf()
     fun createPaletteAsync(url: String, bitmap: Bitmap, callback: (Palette) -> Unit) {
         createPaletteAsyncCache[url]?.let { palette ->
@@ -365,6 +370,9 @@ object UIHelper {
         }
         Palette.from(bitmap).generate { paletteNull ->
             paletteNull?.let { palette ->
+                if (createPaletteAsyncCache.size >= MAX_PALETTE_CACHE_ENTRIES) {
+                    createPaletteAsyncCache.clear()
+                }
                 createPaletteAsyncCache[url] = palette
                 callback(palette)
             }

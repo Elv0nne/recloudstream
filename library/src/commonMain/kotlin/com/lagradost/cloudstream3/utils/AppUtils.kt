@@ -18,15 +18,31 @@ import kotlin.reflect.KClass
 object AppUtils {
     private val NO_SERIALIZER = Any()
     private val serializerCache = ConcurrentHashMap<KClass<*>, Any>()
+    private val hostClassLoader: ClassLoader? = AppUtils::class.java.classLoader
+
+    internal fun isHostOrAncestorClassLoader(loader: ClassLoader?): Boolean {
+        if (loader == null || loader === hostClassLoader) return true
+        var cur = hostClassLoader?.parent
+        while (cur != null) {
+            if (cur === loader) return true
+            cur = cur.parent
+        }
+        return false
+    }
 
     private fun <T : Any> resolveSerializer(kClass: KClass<T>): KSerializer<T>? {
-        val cached = serializerCache[kClass]
-        if (cached != null) {
-            @Suppress("UNCHECKED_CAST")
-            return if (cached === NO_SERIALIZER) null else cached as KSerializer<T>
+        val cacheable = isHostOrAncestorClassLoader(kClass.java.classLoader)
+        if (cacheable) {
+            val cached = serializerCache[kClass]
+            if (cached != null) {
+                @Suppress("UNCHECKED_CAST")
+                return if (cached === NO_SERIALIZER) null else cached as KSerializer<T>
+            }
         }
         val resolved = kClass.serializerOrNull() ?: json.serializersModule.getContextual(kClass)
-        serializerCache.putIfAbsent(kClass, resolved ?: NO_SERIALIZER)
+        if (cacheable) {
+            serializerCache.putIfAbsent(kClass, resolved ?: NO_SERIALIZER)
+        }
         return resolved
     }
 

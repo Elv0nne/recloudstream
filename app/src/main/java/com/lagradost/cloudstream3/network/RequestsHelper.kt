@@ -6,6 +6,7 @@ import androidx.preference.PreferenceManager
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.USER_AGENT
 import com.lagradost.cloudstream3.mvvm.safe
+import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.nicehttp.Requests
 import com.lagradost.nicehttp.ignoreAllSSLErrors
 import okhttp3.Cache
@@ -53,7 +54,8 @@ private val sharedConnectionPool by lazy {
 
 internal fun evictIdleHttpConnections() {
     if (connectionPoolInitialized) {
-        safe { sharedConnectionPool.evictAll() }
+        // Offload TLS SSL_shutdown / socket.close() off the UI thread during onTrimMemory/onLowMemory.
+        sharedConnectionPool.ioSafe { it.evictAll() }
     }
 }
 private val sharedDispatcher by lazy {

@@ -41,6 +41,7 @@ import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLandscape
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.ui.settings.SettingsFragmentScreen.launchSafe
+import com.lagradost.cloudstream3.utils.AppContextUtils.isLowRamDevice
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadResult
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.attachBackPressedCallback
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.detachBackPressedCallback
@@ -227,7 +228,7 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
 
         binding.downloadList.apply {
             setHasFixedSize(true)
-            setItemViewCacheSize(20)
+            setItemViewCacheSize(if (context.isLowRamDevice()) 6 else 12)
             itemAnimator = null
             this.adapter = adapter
             setLinearListLayout(
