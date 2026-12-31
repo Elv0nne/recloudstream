@@ -13,7 +13,7 @@ import androidx.core.view.isGone
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.lifecycle.ViewModelProvider
-import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
@@ -187,6 +187,7 @@ class QuickSearchFragment : BaseFragment<QuickSearchBinding>(
             }
         } else {
             binding.quickSearchMasterRecycler.setRecycledViewPool(ParentItemAdapter.sharedPool)
+            binding.quickSearchMasterRecycler.setHasFixedSize(true)
             binding.quickSearchMasterRecycler.itemAnimator = null
             binding.quickSearchMasterRecycler.adapter =
                 ParentItemAdapter(
@@ -210,7 +211,7 @@ class QuickSearchFragment : BaseFragment<QuickSearchBinding>(
                             searchViewModel.expandAndReturn(name)
                         }
                     })
-            binding.quickSearchMasterRecycler.layoutManager = GridLayoutManager(context, 1)
+            binding.quickSearchMasterRecycler.layoutManager = LinearLayoutManager(context)
         }
         binding.quickSearchAutofitResults.isVisible = isSingleProvider
         binding.quickSearchMasterRecycler.isGone = isSingleProvider

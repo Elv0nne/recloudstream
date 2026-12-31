@@ -6,6 +6,8 @@ import android.os.Looper
 import androidx.annotation.AnyThread
 import androidx.annotation.MainThread
 
+private val mainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
+
 @SuppressLint("ThreadConstraint") // mainLooper.isCurrentThread does not switch the context
 @AnyThread
 actual fun runOnMainThreadNative(@MainThread work: () -> Unit) {
@@ -15,6 +17,6 @@ actual fun runOnMainThreadNative(@MainThread work: () -> Unit) {
         work()
     } else {
         // Otherwise post it to the other main thread
-        Handler(mainLooper).post(work)
+        mainHandler.post(work)
     }
 }

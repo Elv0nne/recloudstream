@@ -43,8 +43,18 @@ fun buildDefaultClient(context: Context): OkHttpClient {
 // Giờ cả 3 đều là singleton dùng chung cho mọi client (newBuilder() cũng thừa hưởng).
 private val conscryptInstalled = java.util.concurrent.atomic.AtomicBoolean(false)
 
+@Volatile
+private var connectionPoolInitialized = false
+
 private val sharedConnectionPool by lazy {
+    connectionPoolInitialized = true
     okhttp3.ConnectionPool(maxIdleConnections = 24, keepAliveDuration = 5, timeUnit = java.util.concurrent.TimeUnit.MINUTES)
+}
+
+internal fun evictIdleHttpConnections() {
+    if (connectionPoolInitialized) {
+        safe { sharedConnectionPool.evictAll() }
+    }
 }
 private val sharedDispatcher by lazy {
     okhttp3.Dispatcher().apply {

@@ -9,9 +9,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.res.integerArrayResource
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import com.lagradost.cloudstream3.BuildConfig
 import com.lagradost.cloudstream3.CloudStreamApp
@@ -80,6 +80,20 @@ object SettingsUpdatesScreen : SearchableSettings {
         }
 
         val githubViewModel = MainActivityScreen.githubViewModel()
+        val context = LocalContext.current
+        val config = LocalConfiguration.current
+        val apkInstallerEntries = remember(context, config) {
+            val res = context.resources
+            res.getIntArray(R.array.apk_installer_values)
+                .zip(res.getStringArray(R.array.apk_installer_pref))
+                .toMap()
+        }
+        val backupFreqEntries = remember(context, config) {
+            val res = context.resources
+            res.getIntArray(R.array.periodic_work_values)
+                .zip(res.getStringArray(R.array.periodic_work_names))
+                .toMap()
+        }
 
         return persistentListOf(
             Preference.PreferenceGroup(
@@ -116,9 +130,7 @@ object SettingsUpdatesScreen : SearchableSettings {
                         title = stringResource(R.string.apk_installer_settings),
                         subtitle = stringResource(R.string.apk_installer_settings_des),
                         icon = painterResource(R.drawable.mobile_wrench_24px),
-                        entries = integerArrayResource(R.array.apk_installer_values).zip(
-                            stringArrayResource(R.array.apk_installer_pref)
-                        ).toMap(),
+                        entries = apkInstallerEntries,
                         preference = settings.updates.apkInstaller
                     ),
 
@@ -143,9 +155,7 @@ object SettingsUpdatesScreen : SearchableSettings {
                     Preference.PreferenceItem.ListPreference(
                         title = stringResource(R.string.backup_frequency),
                         icon = painterResource(R.drawable.save_clock_24px),
-                        entries = integerArrayResource(R.array.periodic_work_values).zip(
-                            stringArrayResource(R.array.periodic_work_names)
-                        ).toMap(),
+                        entries = backupFreqEntries,
                         preference = settings.backup.frequency,
                         onValueChanged = { value ->
                             BackupWorkManager.enqueuePeriodicWork(

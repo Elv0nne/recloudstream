@@ -16,7 +16,10 @@ import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.ui.NoStateAdapter
 import com.lagradost.cloudstream3.ui.ViewHolderState
 import com.lagradost.cloudstream3.ui.download.button.DownloadStatusTell
+import com.lagradost.cloudstream3.ui.settings.Globals.TV
+import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.getNameFull
+import com.lagradost.cloudstream3.utils.AppContextUtils.isLowRamDevice
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getViewPos
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.downloader.DownloadObjects
@@ -103,7 +106,11 @@ class DownloadAdapter(
             }
 
             downloadHeaderPoster.apply {
-                loadImage(data.poster)
+                loadImage(data.poster) {
+                    if (isLayout(TV)) {
+                        if (context.isLowRamDevice()) size(320, 480) else size(480, 720)
+                    }
+                }
                 if (isMultiDeleteState) {
                     setOnClickListener {
                         toggleIsChecked(deleteCheckbox, data.id)
@@ -375,6 +382,12 @@ class DownloadAdapter(
             else -> throw IllegalArgumentException("Invalid view type")
         }
         return ViewHolderState(binding)
+    }
+
+    override fun onClearView(holder: ViewHolderState<Any>) {
+        when (val binding = holder.view) {
+            is DownloadHeaderEpisodeBinding -> clearImage(binding.downloadHeaderPoster)
+        }
     }
 
     override fun onBindContent(

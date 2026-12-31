@@ -9,11 +9,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.integerArrayResource
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.lagradost.cloudstream3.CommonActivity.activity
@@ -25,6 +26,7 @@ import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.ui.clear
 import com.lagradost.cloudstream3.ui.home.HomeChildItemAdapter
 import com.lagradost.cloudstream3.ui.home.ParentItemAdapter
+import com.lagradost.cloudstream3.ui.library.PageAdapter
 import com.lagradost.cloudstream3.ui.search.SearchAdapter
 import com.lagradost.cloudstream3.ui.settings.Globals.updateTv
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
@@ -78,6 +80,59 @@ object SettingsUIScreen : SearchableSettings {
     @Composable
     override fun getPreferences(): List<Preference> {
         val settings = rememberAppSettings()
+        val context = LocalContext.current
+        val config = LocalConfiguration.current
+
+        val primaryColorEntries = remember(context, config) {
+            val res = context.resources
+            res.getStringArray(R.array.themes_overlay_names_values)
+                .zip(res.getStringArray(R.array.themes_overlay_names))
+                .toMap().toPersistentMap().mutate { map ->
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                        map.remove("Monet")
+                        map.remove("Monet2")
+                    }
+                }
+        }
+        val themeEntries = remember(context, config) {
+            val res = context.resources
+            res.getStringArray(R.array.themes_names_values)
+                .zip(res.getStringArray(R.array.themes_names))
+                .toMap().toPersistentMap().mutate { map ->
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                        map.remove("Monet")
+                    }
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                        map.remove("System")
+                    }
+                }
+        }
+        val layoutEntries = remember(context, config) {
+            val res = context.resources
+            res.getIntArray(R.array.app_layout_values)
+                .zip(res.getStringArray(R.array.app_layout))
+                .toMap().toPersistentMap()
+        }
+        val confirmExitEntries = remember(context, config) {
+            val res = context.resources
+            res.getIntArray(R.array.confirm_exit_values)
+                .zip(res.getStringArray(R.array.confirm_exit))
+                .toMap()
+        }
+        val qualityLabels = SearchQuality.entries.map { stringResource(it.toStringRes()) }
+        val filterQualityEntries = remember(qualityLabels) {
+            SearchQuality.entries.zip(qualityLabels).toMap()
+        }
+        val noneLabel = stringResource(R.string.none)
+        val dubbedLabel = stringResource(R.string.app_dubbed_text)
+        val subbedLabel = stringResource(R.string.app_subbed_text)
+        val displayDubSubEntries = remember(noneLabel, dubbedLabel, subbedLabel) {
+            mapOf(
+                DubStatus.None.name to noneLabel,
+                DubStatus.Dubbed.name to dubbedLabel,
+                DubStatus.Subbed.name to subbedLabel,
+            )
+        }
 
         return persistentListOf(
             Preference.PreferenceGroup(
@@ -87,14 +142,7 @@ object SettingsUIScreen : SearchableSettings {
                         preference = settings.ui.primaryColor,
                         icon = painterResource(R.drawable.colors_24px),
                         title = stringResource(R.string.primary_color_settings),
-                        entries = stringArrayResource(R.array.themes_overlay_names_values).zip(
-                            stringArrayResource(R.array.themes_overlay_names)
-                        ).toMap().toPersistentMap().mutate { map ->
-                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) { // remove monet on android 11 and less
-                                map.remove("Monet")
-                                map.remove("Monet2")
-                            }
-                        },
+                        entries = primaryColorEntries,
                         iconProvider = { k, _ ->
                             val color = perfToColor(k)
                             RoundColor(color.color)
@@ -110,16 +158,7 @@ object SettingsUIScreen : SearchableSettings {
                         preference = settings.ui.theme,
                         icon = painterResource(R.drawable.palette_24px),
                         title = stringResource(R.string.app_theme_settings),
-                        entries = stringArrayResource(R.array.themes_names_values).zip(
-                            stringArrayResource(R.array.themes_names)
-                        ).toMap().toPersistentMap().mutate { map ->
-                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) { // remove monet on android 11 and less
-                                map.remove("Monet")
-                            }
-                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) { // Remove system on android 9 and less
-                                map.remove("System")
-                            }
-                        },
+                        entries = themeEntries,
                         iconProvider = { k, _ ->
                             val theme = modeToTheme(perfToMode(k), CloudStreamPrimaryColor.NORMAL)
                             RoundColor(theme.background)
@@ -135,9 +174,7 @@ object SettingsUIScreen : SearchableSettings {
                         preference = settings.ui.layout,
                         icon = painterResource(R.drawable.responsive_layout_24px),
                         title = stringResource(R.string.app_layout),
-                        entries = integerArrayResource(R.array.app_layout_values).zip(
-                            stringArrayResource(R.array.app_layout)
-                        ).toMap().toPersistentMap(),
+                        entries = layoutEntries,
                         onValueChanged = { newValue ->
                             settings.ui.layout.set(newValue) // We need to set before we recreate
                             safe {
@@ -223,9 +260,7 @@ object SettingsUIScreen : SearchableSettings {
                         title = stringResource(R.string.confirm_before_exiting_title),
                         subtitle = stringResource(R.string.confirm_before_exiting_desc),
                         icon = painterResource(R.drawable.ic_baseline_exit_24),
-                        entries = integerArrayResource(R.array.confirm_exit_values).zip(
-                            stringArrayResource(R.array.confirm_exit)
-                        ).toMap()
+                        entries = confirmExitEntries
                     ),
                 )
             ),
@@ -237,16 +272,12 @@ object SettingsUIScreen : SearchableSettings {
                         preference = settings.ui.filterQuality,
                         title = stringResource(R.string.pref_filter_search_quality),
                         icon = painterResource(R.drawable.filter_alt_24px),
-                        entries = SearchQuality.entries.associateWith { stringResource(it.toStringRes()) }),
+                        entries = filterQualityEntries),
                     Preference.PreferenceItem.MultiSelectListPreference(
                         title = stringResource(R.string.display_subbed_dubbed_settings),
                         icon = painterResource(R.drawable.audio_capture_24px),
                         preference = settings.provider.displayDubSub,
-                        entries = mapOf(
-                            DubStatus.None.name to stringResource(R.string.none),
-                            DubStatus.Dubbed.name to stringResource(R.string.app_dubbed_text),
-                            DubStatus.Subbed.name to stringResource(R.string.app_subbed_text),
-                        )),
+                        entries = displayDubSubEntries),
                     Preference.PreferenceItem.SwitchPreference(
                         preference = settings.ui.bottomTitle,
                         title = stringResource(R.string.bottom_title_settings),
@@ -263,6 +294,7 @@ object SettingsUIScreen : SearchableSettings {
                             HomeChildItemAdapter.sharedPool.clear()
                             ParentItemAdapter.sharedPool.clear()
                             SearchAdapter.sharedPool.clear()
+                            PageAdapter.sharedPool.clear()
                             activity?.let { HomeChildItemAdapter.updatePosterSize(it, newValue) }
                             settings.ui.posterSize.set(newValue)
                             return@SliderPreference false

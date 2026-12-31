@@ -23,6 +23,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.TransactionTooLargeException
 import android.util.Log
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.MenuItem
 import android.view.View
@@ -330,8 +331,19 @@ object UIHelper {
         return if (alphaFactor < 1f) adjustAlpha(color, alphaFactor) else color
     }
 
+    private val typedValueCache = ThreadLocal<TypedValue>()
+
     @ColorInt
     fun Context.colorFromAttribute(@AttrRes attribute: Int): Int {
+        val tv = typedValueCache.get() ?: TypedValue().also { typedValueCache.set(it) }
+        if (theme.resolveAttribute(attribute, tv, true)) {
+            if (tv.type in TypedValue.TYPE_FIRST_COLOR_INT..TypedValue.TYPE_LAST_COLOR_INT) {
+                return tv.data
+            }
+            if (tv.resourceId != 0) {
+                return ContextCompat.getColor(this, tv.resourceId)
+            }
+        }
         var color = 0
         withStyledAttributes(attrs = intArrayOf(attribute)) {
             color = getColor(0, 0)
@@ -431,8 +443,10 @@ object UIHelper {
     fun fixPaddingStatusbarView(v: View?) {
         if (v == null) return
         val ctx = v.context ?: return
+        val targetHeight = ctx.getStatusBarHeight()
         val params = v.layoutParams
-        params.height = ctx.getStatusBarHeight()
+        if (params.height == targetHeight) return
+        params.height = targetHeight
         v.layoutParams = params
     }
 
@@ -467,25 +481,38 @@ object UIHelper {
 
             val insets = windowInsets.getInsets(insetTypes)
 
-            view.updatePadding(
-                left = if (leftCheck) insets.left else view.paddingLeft,
-                right = if (rightCheck) insets.right else view.paddingRight,
-                bottom = if (padBottom) insets.bottom else view.paddingBottom,
-                top = if (padTop) insets.top else view.paddingTop
-            )
+            val newLeft = if (leftCheck) insets.left else view.paddingLeft
+            val newRight = if (rightCheck) insets.right else view.paddingRight
+            val newBottom = if (padBottom) insets.bottom else view.paddingBottom
+            val newTop = if (padTop) insets.top else view.paddingTop
+            if (newLeft != view.paddingLeft || newRight != view.paddingRight ||
+                newBottom != view.paddingBottom || newTop != view.paddingTop
+            ) {
+                view.updatePadding(
+                    left = newLeft,
+                    right = newRight,
+                    bottom = newBottom,
+                    top = newTop
+                )
+            }
 
             heightResId?.let {
-                val heightPx = view.resources.getDimensionPixelSize(it)
-                view.updateLayoutParams {
-                    height = heightPx + insets.bottom
+                val targetHeight = view.resources.getDimensionPixelSize(it) + insets.bottom
+                if (view.layoutParams.height != targetHeight) {
+                    view.updateLayoutParams {
+                        height = targetHeight
+                    }
                 }
             }
 
             widthResId?.let {
                 val widthPx = view.resources.getDimensionPixelSize(it)
-                view.updateLayoutParams {
-                    val startInset = if (view.isRtl()) insets.right else insets.left
-                    width = if (startInset > 0) widthPx + startInset else widthPx
+                val startInset = if (view.isRtl()) insets.right else insets.left
+                val targetWidth = if (startInset > 0) widthPx + startInset else widthPx
+                if (view.layoutParams.width != targetWidth) {
+                    view.updateLayoutParams {
+                        width = targetWidth
+                    }
                 }
             }
 

@@ -3,14 +3,19 @@ package com.lagradost.cloudstream3.ui.library
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.core.view.isVisible
+import com.lagradost.cloudstream3.CloudStreamApp
 import com.lagradost.cloudstream3.databinding.SearchResultGridExpandedBinding
 import com.lagradost.cloudstream3.syncproviders.SyncAPI
 import com.lagradost.cloudstream3.ui.AutofitRecyclerView
 import com.lagradost.cloudstream3.ui.BaseDiffCallback
 import com.lagradost.cloudstream3.ui.NoStateAdapter
 import com.lagradost.cloudstream3.ui.ViewHolderState
+import com.lagradost.cloudstream3.ui.newSharedPool
 import com.lagradost.cloudstream3.ui.search.SearchClickCallback
 import com.lagradost.cloudstream3.ui.search.SearchResultBuilder
+import com.lagradost.cloudstream3.ui.settings.Globals.TV
+import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
+import com.lagradost.cloudstream3.utils.AppContextUtils.isLowRamDevice
 import kotlin.math.roundToInt
 
 class PageAdapter(
@@ -24,6 +29,19 @@ class PageAdapter(
             a.name == b.name && a.url == b.url
         }
     })) {
+    companion object {
+        // Dedicated pool for PageAdapter (always SearchResultGridExpandedBinding) so it never
+        // receives incompatible SearchResultGridBinding ViewHolders from SearchAdapter.sharedPool.
+        val sharedPool = newSharedPool {
+            val maxViews = when {
+                !isLayout(TV) -> 12
+                CloudStreamApp.context?.isLowRamDevice() == true -> 16
+                else -> 24
+            }
+            setMaxRecycledViews(CONTENT, maxViews)
+        }
+    }
+
     private val coverHeight: Int get() = (resView.itemWidth / 0.68).roundToInt()
 
     override fun onCreateContent(parent: ViewGroup): ViewHolderState<Any> {
@@ -37,6 +55,7 @@ class PageAdapter(
     }
 
     override fun onClearView(holder: ViewHolderState<Any>) {
+        SearchResultBuilder.resetTvFocusScale(holder.itemView)
         when (val binding = holder.view) {
             is SearchResultGridExpandedBinding -> {
                 clearImage(binding.imageView)

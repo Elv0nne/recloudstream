@@ -1,6 +1,5 @@
 package com.lagradost.cloudstream3.ui.result
 
-import android.animation.Animator
 import android.annotation.SuppressLint
 import android.app.Dialog
 import android.os.Bundle
@@ -16,6 +15,7 @@ import androidx.core.view.isVisible
 import androidx.core.widget.NestedScrollView
 import androidx.lifecycle.ViewModelProvider
 import androidx.recyclerview.widget.RecyclerView
+import coil3.request.allowRgb565
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
 import com.lagradost.cloudstream3.CommonActivity
@@ -48,6 +48,7 @@ import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.getNameFull
 import com.lagradost.cloudstream3.utils.AppContextUtils.html
+import com.lagradost.cloudstream3.utils.AppContextUtils.isLowRamDevice
 import com.lagradost.cloudstream3.utils.AppContextUtils.isRtl
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadCache
 import com.lagradost.cloudstream3.utils.AppContextUtils.updateHasTrailers
@@ -71,10 +72,20 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
     BindingCreator.Inflate(FragmentResultTvBinding::inflate)
 ) {
 
+    companion object {
+        private val FADE_INTERPOLATOR = DecelerateInterpolator()
+    }
+
     private lateinit var viewModel: ResultViewModel2
+    private var episodesDrawerVisible: Boolean = false
 
     override fun onDestroyView() {
         binding?.resultLoading?.stopShimmer()
+        loadingDialog?.dismissSafe(activity)
+        loadingDialog = null
+        popupDialog?.dismissSafe(activity)
+        popupDialog = null
+        episodesDrawerVisible = false
         updateUIEvent -= ::updateUI
         activity?.detachBackPressedCallback(this@ResultFragmentTv.toString())
         super.onDestroyView()
@@ -204,47 +215,44 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
     }
 
     private fun View.fade(turnVisible: Boolean) {
+        if (!turnVisible && !isVisible) return
         animate().cancel()
         if (turnVisible) {
-            isVisible = true
+            if (!isVisible) {
+                alpha = 0f
+                translationX = if (isRtl()) -100.0f else 100f
+                isVisible = true
+            }
         }
 
         animate()
             .alpha(if (turnVisible) 0.97f else 0.0f)
             .translationX(if (turnVisible) 0f else if (isRtl()) -100.0f else 100f)
             .withLayer()
-            .setDuration(200)
-            .setInterpolator(DecelerateInterpolator())
-            .setListener(object : Animator.AnimatorListener {
-                override fun onAnimationStart(animation: Animator) = Unit
-
-                override fun onAnimationEnd(animation: Animator) {
-                    this@fade.isVisible = turnVisible
+            .setDuration(180)
+            .setInterpolator(FADE_INTERPOLATOR)
+            .withEndAction {
+                if (!turnVisible) {
+                    this@fade.isVisible = false
                 }
-
-                override fun onAnimationCancel(animation: Animator) = Unit
-
-                override fun onAnimationRepeat(animation: Animator) = Unit
-            })
+            }
             .start()
     }
 
     private fun toggleEpisodes(show: Boolean) {
+        if (show == episodesDrawerVisible) return
+        episodesDrawerVisible = show
         binding?.apply {
             if (show) {
                 activity?.attachBackPressedCallback(this@ResultFragmentTv.toString()) {
                     toggleEpisodes(false)
                 }
+                episodesShadowBackground.scaleX = if (episodesShadow.isRtl()) -1f else 1f
             } else {
                 activity?.detachBackPressedCallback(this@ResultFragmentTv.toString())
             }
             episodesShadow.fade(show)
             episodeHolderTv.fade(show)
-            if (episodesShadow.isRtl()) {
-                episodesShadowBackground.scaleX = -1f
-            } else {
-                episodesShadowBackground.scaleX = 1f
-            }
         }
     }
 
@@ -319,6 +327,7 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                 }
             }
 
+            val tvNoFocusTag = root.context.getString(R.string.tv_no_focus_tag)
             mapOf(
                 resultPlayMovieButton to resultPlayMovieText,
                 resultPlaySeriesButton to resultPlaySeriesText,
@@ -339,7 +348,7 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                     }
 
                     text.isSelected = true
-                    if (button.tag == context?.getString(R.string.tv_no_focus_tag)) {
+                    if (button.tag == tvNoFocusTag) {
                         resultFinishLoading.scrollTo(0, 0)
                     }
                     when (button.id) {
@@ -405,6 +414,12 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
             resultRangeSelection.setAdapter()
             resultDubSelection.setAdapter()
             resultRecommendationsFilterSelection.setAdapter()
+            resultEpisodes.setHasFixedSize(true)
+            resultCastItems.setHasFixedSize(true)
+            resultSeasonSelection.setHasFixedSize(true)
+            resultRangeSelection.setHasFixedSize(true)
+            resultDubSelection.setHasFixedSize(true)
+            resultRecommendationsFilterSelection.setHasFixedSize(true)
             resultEpisodes.itemAnimator = null
             resultRecommendationsList.itemAnimator = null
             resultCastItems.itemAnimator = null
@@ -917,7 +932,14 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                         ).random()
 
                         backgroundPoster.loadImage(d.posterBackgroundImage, headers = d.posterHeaders) {
-                            size(1920, 1080)
+                            // Disable RGB_565 on full-bleed backdrop to prevent color banding on dark TV gradients;
+                            // decode at 720p on 1-2 GB RAM TVs (~3.7 MB ARGB_8888, smaller than 1080p RGB_565).
+                            allowRgb565(false)
+                            if (root.context.isLowRamDevice()) {
+                                size(1280, 720)
+                            } else {
+                                size(1920, 1080)
+                            }
                             error { getImageFromDrawable(context ?: return@error null, error) }
                         }
 

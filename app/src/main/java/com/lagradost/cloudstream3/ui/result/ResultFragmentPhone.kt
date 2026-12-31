@@ -333,6 +333,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     override fun onDestroyView() {
         resultBinding?.resultLoading?.stopShimmer()
         resultBinding?.resultEpisodeLoading?.stopShimmer()
+        syncBinding?.resultSyncLoadingShimmer?.stopShimmer()
         PanelsChildGestureRegionObserver.Provider.get().let { obs ->
             resultBinding?.resultCastItems?.let {
                 obs.unregister(it)

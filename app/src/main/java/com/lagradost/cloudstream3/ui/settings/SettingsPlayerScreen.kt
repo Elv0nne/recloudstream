@@ -8,10 +8,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.integerArrayResource
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import com.lagradost.cloudstream3.CommonActivity.activity
 import com.lagradost.cloudstream3.R
@@ -66,6 +65,42 @@ object SettingsPlayerScreen : SearchableSettings {
         }
 
         val autoSkipEnabled by settings.player.autoSkipEnabled.collectAsState()
+
+        val skipTypeLabels = SkipType.entries.map { stringResource(it.res) }
+        val autoSkipTypeEntries = remember(skipTypeLabels) {
+            SkipType.entries.zip(skipTypeLabels).toMap()
+        }
+        val autoLabel = stringResource(R.string.automatic)
+        val hwLabel = stringResource(R.string.hardware_decoding)
+        val swLabel = stringResource(R.string.software_decoding)
+        val hwSwLabel = stringResource(R.string.hardware_then_software_decoding)
+        val softwareDecodingEntries = remember(autoLabel, hwLabel, swLabel, hwSwLabel) {
+            persistentMapOf(
+                SoftwareDecoding.Automatic to autoLabel,
+                SoftwareDecoding.Hardware to hwLabel,
+                SoftwareDecoding.SoftwareThenHardware to swLabel,
+                SoftwareDecoding.HardwareThenSoftware to hwSwLabel,
+            )
+        }
+        val config = LocalConfiguration.current
+        val limitTitleEntries = remember(context, config) {
+            val res = context.resources
+            res.getIntArray(R.array.limit_title_pref_values)
+                .zip(res.getStringArray(R.array.limit_title_pref_names))
+                .toMap()
+        }
+        val bufferSizeEntries = remember(context, config) {
+            val res = context.resources
+            res.getIntArray(R.array.video_buffer_size_values)
+                .zip(res.getStringArray(R.array.video_buffer_size_names))
+                .toMap()
+        }
+        val bufferLengthEntries = remember(context, config) {
+            val res = context.resources
+            res.getIntArray(R.array.video_buffer_length_values)
+                .zip(res.getStringArray(R.array.video_buffer_length_names))
+                .toMap()
+        }
 
         return persistentListOf(
             Preference.PreferenceGroup(
@@ -191,7 +226,7 @@ object SettingsPlayerScreen : SearchableSettings {
                         preference = settings.player.autoSkipTypes,
                         title = stringResource(R.string.auto_skip_types_settings),
                         icon = painterResource(R.drawable.filter_alt_24px),
-                        entries = SkipType.entries.associateWith { stringResource(it.res) },
+                        entries = autoSkipTypeEntries,
                         enabled = autoSkipEnabled,
                     ),
                     Preference.PreferenceItem.SwitchPreference(
@@ -218,24 +253,14 @@ object SettingsPlayerScreen : SearchableSettings {
                         title = stringResource(R.string.software_decoding_video),
                         subtitle = stringResource(R.string.software_decoding_desc),
                         icon = painterResource(R.drawable.memory_24px),
-                        entries = persistentMapOf(
-                            SoftwareDecoding.Automatic to stringResource(R.string.automatic),
-                            SoftwareDecoding.Hardware to stringResource(R.string.hardware_decoding),
-                            SoftwareDecoding.SoftwareThenHardware to stringResource(R.string.software_decoding),
-                            SoftwareDecoding.HardwareThenSoftware to stringResource(R.string.hardware_then_software_decoding),
-                        )
+                        entries = softwareDecodingEntries
                     ),
                     Preference.PreferenceItem.ListPreference(
                         preference = settings.player.audioSoftwareDecoding,
                         title = stringResource(R.string.software_decoding_audio),
                         subtitle = stringResource(R.string.software_decoding_audio_desc),
                         icon = painterResource(R.drawable.no_sound),
-                        entries = persistentMapOf(
-                            SoftwareDecoding.Automatic to stringResource(R.string.automatic),
-                            SoftwareDecoding.Hardware to stringResource(R.string.hardware_decoding),
-                            SoftwareDecoding.SoftwareThenHardware to stringResource(R.string.software_decoding),
-                            SoftwareDecoding.HardwareThenSoftware to stringResource(R.string.hardware_then_software_decoding),
-                        )
+                        entries = softwareDecodingEntries
                     ),
                     Preference.PreferenceItem.SwitchPreference(
                         preference = settings.player.extraBrightnessEnabled,
@@ -317,9 +342,7 @@ object SettingsPlayerScreen : SearchableSettings {
                         preference = settings.player.limitPlayerTitle,
                         title = stringResource(R.string.limit_title),
                         icon = painterResource(R.drawable.match_word_24px),
-                        entries = integerArrayResource(R.array.limit_title_pref_values).zip(
-                            stringArrayResource(R.array.limit_title_pref_names)
-                        ).toMap()
+                        entries = limitTitleEntries
                     ),
                     Preference.PreferenceItem.SwitchPreference(
                         enabled = isLayout(PHONE or EMULATOR),
@@ -370,9 +393,7 @@ object SettingsPlayerScreen : SearchableSettings {
                         title = stringResource(R.string.video_buffer_disk_settings),
                         subtitle = "%s\n" + stringResource(R.string.video_disk_description),
                         icon = painterResource(R.drawable.hard_drive_24px),
-                        entries = integerArrayResource(R.array.video_buffer_size_values).zip(
-                            stringArrayResource(R.array.video_buffer_size_names)
-                        ).toMap()
+                        entries = bufferSizeEntries
                     ),
 
                     Preference.PreferenceItem.ListPreference(
@@ -380,9 +401,7 @@ object SettingsPlayerScreen : SearchableSettings {
                         title = stringResource(R.string.video_buffer_size_settings),
                         subtitle = "%s\n" + stringResource(R.string.video_ram_description),
                         icon = painterResource(R.drawable.memory_alt_24px),
-                        entries = integerArrayResource(R.array.video_buffer_size_values).zip(
-                            stringArrayResource(R.array.video_buffer_size_names)
-                        ).toMap()
+                        entries = bufferSizeEntries
                     ),
 
                     Preference.PreferenceItem.ListPreference(
@@ -390,9 +409,7 @@ object SettingsPlayerScreen : SearchableSettings {
                         title = stringResource(R.string.video_buffer_length_settings),
                         subtitle = "%s\n" + stringResource(R.string.video_ram_description),
                         icon = painterResource(R.drawable.history_toggle_off_24px),
-                        entries = integerArrayResource(R.array.video_buffer_length_values).zip(
-                            stringArrayResource(R.array.video_buffer_length_names)
-                        ).toMap()
+                        entries = bufferLengthEntries
                     ),
 
                     Preference.PreferenceItem.TextPreference(

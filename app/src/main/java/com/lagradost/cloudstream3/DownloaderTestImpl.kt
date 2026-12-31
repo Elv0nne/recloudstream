@@ -35,23 +35,24 @@ class DownloaderTestImpl private constructor(builder: OkHttpClient.Builder) : Do
                 requestBuilder.header(headerName, headerValueList[0])
             }
         }
-        val response = client.newCall(requestBuilder.build()).execute()
-        if (response.code == 429) {
-            response.close()
-            throw ReCaptchaException("reCaptcha Challenge requested", url)
+        client.newCall(requestBuilder.build()).execute().use { response ->
+            if (response.code == 429) {
+                throw ReCaptchaException("reCaptcha Challenge requested", url)
+            }
+            val body = response.body
+            val responseBodyToReturn: String = body.string()
+            val latestUrl = response.request.url.toString()
+            return Response(
+                response.code, response.message, response.headers.toMultimap(),
+                responseBodyToReturn, latestUrl
+            )
         }
-        val body = response.body
-        val responseBodyToReturn: String = body.string()
-        val latestUrl = response.request.url.toString()
-        return Response(
-            response.code, response.message, response.headers.toMultimap(),
-            responseBodyToReturn, latestUrl
-        )
     }
 
     companion object {
         private const val USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36"
+        @Volatile
         private var instance: DownloaderTestImpl? = null
 
         /**
@@ -61,17 +62,17 @@ class DownloaderTestImpl private constructor(builder: OkHttpClient.Builder) : Do
          * @return a new instance of [DownloaderTestImpl]
          */
         fun init(builder: OkHttpClient.Builder?): DownloaderTestImpl? {
-            instance = DownloaderTestImpl(
-                builder ?: OkHttpClient.Builder()
-            )
-            return instance
+            return synchronized(this) {
+                DownloaderTestImpl(
+                    builder ?: app.baseClient.newBuilder().cache(null)
+                ).also { instance = it }
+            }
         }
 
         fun getInstance(): DownloaderTestImpl? {
-            if (instance == null) {
-                init(null)
+            return instance ?: synchronized(this) {
+                instance ?: init(null)
             }
-            return instance
         }
     }
 }

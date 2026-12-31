@@ -48,6 +48,18 @@ fun clearSharedPoolsForContext(context: Context) {
     }
 }
 
+/** Clears all recycled views across every shared pool (used on memory pressure / backgrounding). */
+fun clearAllSharedPools() {
+    val pools = synchronized(allSharedPools) { allSharedPools.toList() }
+    for (poolMap in pools) {
+        synchronized(poolMap) {
+            for (pool in poolMap.values) {
+                pool?.clear()
+            }
+        }
+    }
+}
+
 /** Sets the shared pool of the recyclerview */
 fun RecyclerView.setRecycledViewPool(pool: Pair<WeakHashMap<Context, RecyclerView.RecycledViewPool>, RecyclerView.RecycledViewPool.() -> Unit>) {
     val ctx = context ?: return
@@ -333,11 +345,13 @@ abstract class BaseAdapter<
     }
 }
 
+private val BASE_DIFF_CHANGE_PAYLOAD = Any()
+
 class BaseDiffCallback<T : Any>(
     val itemSame: (T, T) -> Boolean = { a, b -> a.hashCode() == b.hashCode() },
     val contentSame: (T, T) -> Boolean = { a, b -> a.hashCode() == b.hashCode() }
 ) : DiffUtil.ItemCallback<T>() {
     override fun areItemsTheSame(oldItem: T, newItem: T): Boolean = itemSame(oldItem, newItem)
     override fun areContentsTheSame(oldItem: T, newItem: T): Boolean = contentSame(oldItem, newItem)
-    override fun getChangePayload(oldItem: T, newItem: T): Any? = Any()
+    override fun getChangePayload(oldItem: T, newItem: T): Any? = BASE_DIFF_CHANGE_PAYLOAD
 }

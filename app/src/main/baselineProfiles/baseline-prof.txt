@@ -5,6 +5,8 @@
 # Cold start & core app lifecycle
 Lcom/lagradost/cloudstream3/CloudStreamApp*;
 HSPLcom/lagradost/cloudstream3/CloudStreamApp*;->**(**)**
+Lcom/lagradost/cloudstream3/ui/account/AccountSelectActivity2*;
+HSPLcom/lagradost/cloudstream3/ui/account/AccountSelectActivity2*;->**(**)**
 Lcom/lagradost/cloudstream3/MainActivity*;
 HSPLcom/lagradost/cloudstream3/MainActivity*;->**(**)**
 Lcom/lagradost/cloudstream3/CommonActivity*;
@@ -13,8 +15,12 @@ Lcom/lagradost/cloudstream3/MainActivityScreen*;
 HSPLcom/lagradost/cloudstream3/MainActivityScreen*;->**(**)**
 Lcom/lagradost/cloudstream3/plugins/PluginManager*;
 HSPLcom/lagradost/cloudstream3/plugins/PluginManager*;->**(**)**
+Lcom/lagradost/cloudstream3/utils/DataStore*;
+HSPLcom/lagradost/cloudstream3/utils/DataStore*;->**(**)**
 Lcom/lagradost/cloudstream3/utils/DataStoreHelper*;
 HSPLcom/lagradost/cloudstream3/utils/DataStoreHelper*;->**(**)**
+Lcom/lagradost/cloudstream3/utils/AppUtils*;
+HSPLcom/lagradost/cloudstream3/utils/AppUtils*;->**(**)**
 Lcom/lagradost/cloudstream3/utils/AppContextUtils*;
 HSPLcom/lagradost/cloudstream3/utils/AppContextUtils*;->**(**)**
 Lcom/lagradost/cloudstream3/utils/UIHelper*;
@@ -36,13 +42,21 @@ HSPLcoil3/size/**->**(**)**
 Lcoil3/compose/**;
 HSPLcoil3/compose/**->**(**)**
 
-# TV Home, Search, QuickSearch & Result lists
+# TV Home, Search, QuickSearch, Library & Result lists
 Lcom/lagradost/cloudstream3/ui/BaseAdapter*;
 HSPLcom/lagradost/cloudstream3/ui/BaseAdapter*;->**(**)**
 Lcom/lagradost/cloudstream3/ui/NoStateAdapter*;
 HSPLcom/lagradost/cloudstream3/ui/NoStateAdapter*;->**(**)**
+Lcom/lagradost/cloudstream3/ui/AutofitRecyclerView*;
+HSPLcom/lagradost/cloudstream3/ui/AutofitRecyclerView*;->**(**)**
 Lcom/lagradost/cloudstream3/ui/home/**;
 HSPLcom/lagradost/cloudstream3/ui/home/**->**(**)**
+Lcom/lagradost/cloudstream3/ui/library/LibraryFragment*;
+HSPLcom/lagradost/cloudstream3/ui/library/LibraryFragment*;->**(**)**
+Lcom/lagradost/cloudstream3/ui/library/ViewpagerAdapter*;
+HSPLcom/lagradost/cloudstream3/ui/library/ViewpagerAdapter*;->**(**)**
+Lcom/lagradost/cloudstream3/ui/library/PageAdapter*;
+HSPLcom/lagradost/cloudstream3/ui/library/PageAdapter*;->**(**)**
 Lcom/lagradost/cloudstream3/ui/search/SearchResultBuilder*;
 HSPLcom/lagradost/cloudstream3/ui/search/SearchResultBuilder*;->**(**)**
 Lcom/lagradost/cloudstream3/ui/search/SearchAdapter*;
@@ -61,8 +75,22 @@ Lcom/lagradost/cloudstream3/ui/result/LinearListLayout*;
 HSPLcom/lagradost/cloudstream3/ui/result/LinearListLayout*;->**(**)**
 Lcom/lagradost/cloudstream3/ui/result/ResultFragmentTv*;
 HSPLcom/lagradost/cloudstream3/ui/result/ResultFragmentTv*;->**(**)**
+Lcom/lagradost/cloudstream3/ui/result/ResultViewModel2*;
+HSPLcom/lagradost/cloudstream3/ui/result/ResultViewModel2*;->**(**)**
 Lcom/lagradost/cloudstream3/ui/result/EpisodeAdapter*;
 HSPLcom/lagradost/cloudstream3/ui/result/EpisodeAdapter*;->**(**)**
+Lcom/lagradost/cloudstream3/ui/result/ActorAdaptor*;
+HSPLcom/lagradost/cloudstream3/ui/result/ActorAdaptor*;->**(**)**
+Lcom/lagradost/cloudstream3/ui/download/DownloadFragment*;
+HSPLcom/lagradost/cloudstream3/ui/download/DownloadFragment*;->**(**)**
+Lcom/lagradost/cloudstream3/ui/download/DownloadAdapter*;
+HSPLcom/lagradost/cloudstream3/ui/download/DownloadAdapter*;->**(**)**
+Landroidx/recyclerview/widget/RecyclerView*;
+HSPLandroidx/recyclerview/widget/RecyclerView*;->**(**)**
+Landroidx/recyclerview/widget/LinearLayoutManager*;
+HSPLandroidx/recyclerview/widget/LinearLayoutManager*;->**(**)**
+Landroidx/recyclerview/widget/GridLayoutManager*;
+HSPLandroidx/recyclerview/widget/GridLayoutManager*;->**(**)**
 
 # Settings & Preferences (Compose focus/modifiers + SharedPreferences reactive store)
 Lcom/lagradost/cloudstream3/ui/settings/Globals*;
@@ -92,10 +120,32 @@ HSPLcom/mihon/material/**->**(**)**
 Lcom/mihon/presentation/settings/**;
 HSPLcom/mihon/presentation/settings/**->**(**)**
 
-# Video player hot path
+# Video player & subtitle hot path
 Lcom/lagradost/cloudstream3/ui/player/CS3IPlayer*;
 HSPLcom/lagradost/cloudstream3/ui/player/CS3IPlayer*;->**(**)**
+Lcom/lagradost/cloudstream3/ui/player/AbstractPlayerFragment*;
+HSPLcom/lagradost/cloudstream3/ui/player/AbstractPlayerFragment*;->**(**)**
+Lcom/lagradost/cloudstream3/ui/player/PlayerView*;
+HSPLcom/lagradost/cloudstream3/ui/player/PlayerView*;->**(**)**
 Lcom/lagradost/cloudstream3/ui/player/FullScreenPlayer*;
 HSPLcom/lagradost/cloudstream3/ui/player/FullScreenPlayer*;->**(**)**
 Lcom/lagradost/cloudstream3/ui/player/GeneratorPlayer*;
 HSPLcom/lagradost/cloudstream3/ui/player/GeneratorPlayer*;->**(**)**
+Lcom/lagradost/cloudstream3/ui/player/LibassSubtitleSupport*;
+HSPLcom/lagradost/cloudstream3/ui/player/LibassSubtitleSupport*;->**(**)**
+Lcom/lagradost/cloudstream3/ui/player/CustomSubtitleDecoderFactory*;
+HSPLcom/lagradost/cloudstream3/ui/player/CustomSubtitleDecoderFactory*;->**(**)**
+Lcom/lagradost/cloudstream3/ui/player/CustomRenderersFactory*;
+HSPLcom/lagradost/cloudstream3/ui/player/CustomRenderersFactory*;->**(**)**
+Landroidx/media3/exoplayer/ExoPlayerImpl*;
+HSPLandroidx/media3/exoplayer/ExoPlayerImpl*;->**(**)**
+Landroidx/media3/exoplayer/mediacodec/MediaCodecRenderer*;
+HSPLandroidx/media3/exoplayer/mediacodec/MediaCodecRenderer*;->**(**)**
+Landroidx/media3/exoplayer/video/MediaCodecVideoRenderer*;
+HSPLandroidx/media3/exoplayer/video/MediaCodecVideoRenderer*;->**(**)**
+Landroidx/media3/exoplayer/audio/MediaCodecAudioRenderer*;
+HSPLandroidx/media3/exoplayer/audio/MediaCodecAudioRenderer*;->**(**)**
+Landroidx/media3/ui/PlayerView*;
+HSPLandroidx/media3/ui/PlayerView*;->**(**)**
+Landroidx/media3/ui/DefaultTimeBar*;
+HSPLandroidx/media3/ui/DefaultTimeBar*;->**(**)**

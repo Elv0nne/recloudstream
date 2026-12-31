@@ -9,6 +9,7 @@ import androidx.core.view.setPadding
 import androidx.preference.PreferenceManager
 import coil3.dispose
 import com.lagradost.cloudstream3.APIHolder.unixTimeMS
+import com.lagradost.cloudstream3.CloudStreamApp
 import com.lagradost.cloudstream3.CommonActivity
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.actions.VideoClickActionHolder
@@ -27,6 +28,7 @@ import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.html
+import com.lagradost.cloudstream3.utils.AppContextUtils.isLowRamDevice
 import com.lagradost.cloudstream3.utils.Coroutines.main
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
@@ -108,7 +110,11 @@ class EpisodeAdapter(
 
         val sharedPool =
             newSharedPool {
-                val cap = if (isLayout(TV)) 24 else 12
+                val cap = when {
+                    !isLayout(TV) -> 12
+                    CloudStreamApp.context?.isLowRamDevice() == true -> 16
+                    else -> 24
+                }
                 setMaxRecycledViews(HAS_POSTER or CONTENT, cap)
                 setMaxRecycledViews(HAS_NO_POSTER or CONTENT, cap)
             }
@@ -271,8 +277,12 @@ class EpisodeAdapter(
                         val isUpcoming = item.airDate != null && unixTimeMS < item.airDate
                         episodePoster.loadImage(item.poster) {
                             if (isLayout(TV)) {
-                                // Cap episode thumbnail decode on TV (card is 126x72dp) so full-res stills don't bloat RAM
-                                size(480, 270)
+                                // Episode card is 126x72dp (~252x144px on 1080p TV); 320x180 stays >1.25x sharp on 1-2GB TVs
+                                if (episodePoster.context.isLowRamDevice()) {
+                                    size(320, 180)
+                                } else {
+                                    size(480, 270)
+                                }
                             }
                             if (isUpcoming) {
                                 error {

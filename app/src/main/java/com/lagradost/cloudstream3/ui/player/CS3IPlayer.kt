@@ -105,6 +105,7 @@ import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.ui.subtitles.SaveCaptionStyle
 import com.lagradost.cloudstream3.ui.subtitles.SubtitlesFragment.Companion.applyStyle
+import com.lagradost.cloudstream3.utils.AppContextUtils.isLowRamDevice
 import com.lagradost.cloudstream3.utils.AppContextUtils.isUsingMobileData
 import com.lagradost.cloudstream3.utils.AppContextUtils.setDefaultFocus
 import com.lagradost.cloudstream3.utils.CLEARKEY_DRM_UUID
@@ -127,6 +128,7 @@ import okhttp3.OkHttpClient
 import org.chromium.net.CronetEngine
 import java.io.File
 import java.security.SecureRandom
+import java.util.Collections
 import java.util.UUID
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -863,10 +865,16 @@ class CS3IPlayer : IPlayer {
             }
         }
 
+        @Volatile
+        private var cronetInitFailed: Boolean = false
+
         fun tryCreateEngine(context: Context, diskCacheSize: Long): CronetEngine? {
             // Fast case, no need to recreate it
             cronetEngine?.let {
                 return it
+            }
+            if (cronetInitFailed) {
+                return null
             }
 
             // https://gist.github.com/ShivamKumarJha/3c8398b47053ae05112d2a8f8b5de531
@@ -902,6 +910,7 @@ class CS3IPlayer : IPlayer {
                     cronetEngine = buildEngine
                 }
             } catch (t: Throwable) {
+                cronetInitFailed = true
                 logError(t)
                 // Something went wrong, so we use the backup okhttp
                 null
@@ -992,6 +1001,76 @@ class CS3IPlayer : IPlayer {
 
         private fun getMediaItem(mimeType: String, url: String): MediaItem {
             return getMediaItemBuilder(mimeType).setUri(url).build()
+        }
+
+        internal data class BufferConfig(
+            val minBufferMs: Int,
+            val maxBufferMs: Int,
+            val backBufferMs: Int,
+            val targetBufferBytes: Int,
+            val prioritizeTime: Boolean,
+        )
+
+        /**
+         * RAM-aware ExoPlayer buffer sizing:
+         * - 1-2 GB 32-bit armeabi-v7a TVs: 32 MiB / 45s / 8s back-buffer to stay well inside
+         *   32-bit ART Java heap limits (DefaultAllocator allocates byte[] chunks on heap) and
+         *   avoid GC/LMK stalls while keeping ~45s of 1080p stream buffered.
+         * - 3 GB TVs (e.g. MT9653 Google TV): 64 MiB / 60s / 15s back-buffer.
+         * - >=4 GB TVs: 128 MiB / 75s / 30s back-buffer.
+         */
+        internal fun computeBufferConfig(
+            isTvOrEmulator: Boolean,
+            isLowRamDevice: Boolean,
+            totalRamMb: Long,
+            cacheSize: Long,
+            videoBufferMs: Long,
+        ): BufferConfig {
+            val isLowRamTv = isTvOrEmulator && (isLowRamDevice || totalRamMb in 1L..2400L)
+            val isTightRamTv = isTvOrEmulator && !isLowRamTv && totalRamMb in 1L..3600L
+
+            val maxBufferMs = if (videoBufferMs <= 0L) {
+                when {
+                    isLowRamTv -> 45_000
+                    isTightRamTv -> 60_000
+                    isTvOrEmulator -> 75_000
+                    else -> DefaultLoadControl.DEFAULT_MAX_BUFFER_MS
+                }
+            } else {
+                videoBufferMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            }
+            val minBufferMs = minOf(
+                when {
+                    isLowRamTv -> 15_000
+                    isTightRamTv -> 25_000
+                    isTvOrEmulator -> 30_000
+                    else -> 25_000
+                },
+                maxBufferMs
+            )
+            val backBufferMs = when {
+                isLowRamTv -> 8_000
+                isTightRamTv -> 15_000
+                else -> 30_000
+            }
+            val targetBufferBytes = if (cacheSize <= 0L) {
+                when {
+                    isLowRamTv -> 32 * 1024 * 1024
+                    isTightRamTv -> 64 * 1024 * 1024
+                    isTvOrEmulator -> 128 * 1024 * 1024
+                    else -> DefaultLoadControl.DEFAULT_TARGET_BUFFER_BYTES
+                }
+            } else {
+                if (cacheSize > Int.MAX_VALUE) Int.MAX_VALUE else cacheSize.toInt()
+            }
+            val prioritizeTime = cacheSize <= 0L && !isTvOrEmulator
+            return BufferConfig(
+                minBufferMs = minBufferMs,
+                maxBufferMs = maxBufferMs,
+                backBufferMs = backBufferMs,
+                targetBufferBytes = targetBufferBytes,
+                prioritizeTime = prioritizeTime,
+            )
         }
 
         private fun getTotalRamMb(context: Context): Long {
@@ -1238,45 +1317,21 @@ class CS3IPlayer : IPlayer {
         val libass = LibassSubtitleSupport.createIfEnabled(context)
         assSupport = libass
 
-        // Resolved once so it can be safely reused to derive the other buffer
-        // durations below without repeating the <= 0 fallback check.
-        // RAM-aware TV buffer sizing: on 3 GB Google TVs (e.g. TCL 65C7K / MT9653),
-        // an uncapped 75s time-prioritized buffer on 35 Mbps 4K Dolby Vision can consume
-        // 300-400 MB and trigger Android 12 LMK/GC stutters. Capping targetBufferBytes to
-        // 64 MB (<=3.5 GB RAM) or 128 MB (>3.5 GB RAM) with prioritizeTimeOverSizeThresholds=false
-        // keeps 1080p at the full 60-75s cushion while preventing 4K HDR OOM stalls.
         val isTvOrEmulator = isLayout(TV or EMULATOR)
-        val totalRamMb = if (isTvOrEmulator && cacheSize <= 0) getTotalRamMb(context) else 0L
-        val isTightRamTv = isTvOrEmulator && totalRamMb in 1L..3600L
-
-        val maxBufferMs = if (videoBufferMs <= 0) {
-            when {
-                isTightRamTv -> 60_000
-                isTvOrEmulator -> 75_000
-                else -> DefaultLoadControl.DEFAULT_MAX_BUFFER_MS
-            }
-        } else {
-            videoBufferMs.toInt()
-        }
-        val minBufferMs = minOf(
-            when {
-                isTightRamTv -> 25_000
-                isTvOrEmulator -> 30_000
-                else -> 25_000
-            },
-            maxBufferMs
+        val isLowRam = if (isTvOrEmulator) context.isLowRamDevice() else false
+        val totalRamMb = if (isTvOrEmulator && cacheSize <= 0 && !isLowRam) getTotalRamMb(context) else 0L
+        val bufferConfig = computeBufferConfig(
+            isTvOrEmulator = isTvOrEmulator,
+            isLowRamDevice = isLowRam,
+            totalRamMb = totalRamMb,
+            cacheSize = cacheSize,
+            videoBufferMs = videoBufferMs,
         )
-        val backBufferMs = if (isTightRamTv) 15_000 else 30_000
-        val targetBufferBytes = if (cacheSize <= 0) {
-            when {
-                isTightRamTv -> 64 * 1024 * 1024
-                isTvOrEmulator -> 128 * 1024 * 1024
-                else -> DefaultLoadControl.DEFAULT_TARGET_BUFFER_BYTES
-            }
-        } else {
-            if (cacheSize > Int.MAX_VALUE) Int.MAX_VALUE else cacheSize.toInt()
-        }
-        val prioritizeTime = cacheSize <= 0 && !isTvOrEmulator
+        val maxBufferMs = bufferConfig.maxBufferMs
+        val minBufferMs = bufferConfig.minBufferMs
+        val backBufferMs = bufferConfig.backBufferMs
+        val targetBufferBytes = bufferConfig.targetBufferBytes
+        val prioritizeTime = bufferConfig.prioritizeTime
 
         val exoPlayerBuilder =
             ExoPlayer.Builder(context)
@@ -1392,6 +1447,24 @@ class CS3IPlayer : IPlayer {
                             return@TextOutput
                         }
                         val style = CustomDecoder.style
+                        // Fast path for the common single-line text cue (avoids partition/groupBy allocations)
+                        if (rawCues.size == 1) {
+                            val single = rawCues[0]
+                            val styled = if (single.bitmap != null) {
+                                single.buildUpon()
+                                    .fixSubtitleAlignment()
+                                    .applyStyle(style)
+                                    .build()
+                            } else {
+                                single.buildUpon()
+                                    .setText(single.text?.trim() ?: "")
+                                    .fixSubtitleAlignment()
+                                    .applyStyle(style)
+                                    .build()
+                            }
+                            subtitleHelper.subtitleView?.setCues(Collections.singletonList(styled))
+                            return@TextOutput
+                        }
                         // Do not remove filterNotNull as Java typesystem is fucked
                         val (bitmapCues, textCues) = rawCues.toList()
                             .partition { it.bitmap != null }

@@ -30,6 +30,9 @@ import androidx.media3.exoplayer.Renderer
 import androidx.media3.extractor.text.CuesWithTiming
 import androidx.media3.extractor.text.SubtitleParser
 import com.lagradost.cloudstream3.mvvm.logError
+import com.lagradost.cloudstream3.ui.settings.Globals.TV
+import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
+import com.lagradost.cloudstream3.utils.AppContextUtils.isLowRamDevice
 import com.lagradost.cloudstream4.AppSettings
 import com.lagradost.libass.LibassNative
 import androidx.media3.extractor.mkv.UpdatedMatroskaExtractor
@@ -53,7 +56,8 @@ import kotlin.math.sqrt
 @OptIn(UnstableApi::class)
 class LibassSubtitleSupport private constructor(
     private val library: Long,
-    private val renderer: Long
+    private val renderer: Long,
+    private val maxRenderPixels: Int,
 ) : Player.Listener {
     companion object {
         private const val TAG = "LibassSupport"
@@ -66,8 +70,11 @@ class LibassSubtitleSupport private constructor(
          */
         private val nativeLock = Any()
 
-        // Avoid rendering at full 4K on TVs, the bitmap gets scaled instead
+        // Avoid rendering at full 4K on TVs, the bitmap gets scaled instead.
+        // On 1-2 GB 32-bit TVs, cap at 720p (~11 MB vs ~25 MB across 3 ARGB_8888 buffers,
+        // and 2.25x faster CPU rasterization + GPU upload).
         private const val MAX_RENDER_PIXELS = 1920 * 1080
+        private const val LOW_RAM_MAX_RENDER_PIXELS = 1280 * 720
 
         // Used when the subtitle asks for a font that is not embedded
         private val DEFAULT_FONTS = listOf(
@@ -91,13 +98,14 @@ class LibassSubtitleSupport private constructor(
                 return null
             }
             val defaultFont = DEFAULT_FONTS.firstOrNull { File(it).canRead() }
+            val maxPixels = if (context.isLowRamDevice()) LOW_RAM_MAX_RENDER_PIXELS else MAX_RENDER_PIXELS
             return synchronized(nativeLock) {
                 var library = 0L
                 var renderer = 0L
                 try {
                     library = LibassNative.libraryInit()
                     if (library != 0L) renderer = LibassNative.rendererInit(library, defaultFont)
-                    if (renderer != 0L) return@synchronized LibassSubtitleSupport(library, renderer)
+                    if (renderer != 0L) return@synchronized LibassSubtitleSupport(library, renderer, maxPixels)
                 } catch (t: Throwable) {
                     logError(t)
                 }
@@ -170,8 +178,13 @@ class LibassSubtitleSupport private constructor(
 
         override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
             // Same as CustomDecoder, cues are shifted by -subtitleOffset
-            videoTimeMs = (positionUs - rendererOffsetUs) / 1000L + CustomDecoder.subtitleOffset
-            if (tracks.isNotEmpty()) requestRender()
+            val newTimeMs = (positionUs - rendererOffsetUs) / 1000L + CustomDecoder.subtitleOffset
+            if (newTimeMs == videoTimeMs) return
+            videoTimeMs = newTimeMs
+            val activeId = selectedTrackId
+            if (activeId != null && tracks.containsKey(activeId)) {
+                requestRender()
+            }
         }
     }
 
@@ -219,7 +232,19 @@ class LibassSubtitleSupport private constructor(
         forceRender = false
         if (released) return
 
-        val (width, height) = renderSize(viewWidth, viewHeight)
+        val rawW = viewWidth
+        val rawH = viewHeight
+        val pixels = rawW.toLong() * rawH
+        val width: Int
+        val height: Int
+        if (pixels <= maxRenderPixels || pixels <= 0L) {
+            width = rawW
+            height = rawH
+        } else {
+            val scale = sqrt(maxRenderPixels.toDouble() / pixels)
+            width = (rawW * scale).toInt().coerceAtLeast(1)
+            height = (rawH * scale).toInt().coerceAtLeast(1)
+        }
         val id = selectedTrackId
         if (overlayView == null || width <= 0 || height <= 0 || id == null || !tracks.containsKey(id)) {
             show(null)
@@ -280,13 +305,6 @@ class LibassSubtitleSupport private constructor(
                 lastTrack = 0L
             }
         }
-    }
-
-    private fun renderSize(width: Int, height: Int): Pair<Int, Int> {
-        val pixels = width.toLong() * height
-        if (pixels <= MAX_RENDER_PIXELS) return width to height
-        val scale = sqrt(MAX_RENDER_PIXELS.toDouble() / pixels)
-        return (width * scale).toInt().coerceAtLeast(1) to (height * scale).toInt().coerceAtLeast(1)
     }
 
     private fun show(bitmap: Bitmap?) {
@@ -358,14 +376,17 @@ class LibassSubtitleSupport private constructor(
             )
             overlayView = view
 
-            // Zoom is done by transforming the video surface, so copy that to the subtitles
-            val listener = ViewTreeObserver.OnPreDrawListener {
-                playerView.videoSurfaceView?.let { surface -> view.copyTransformFrom(surface) }
-                true
+            // Zoom is done by transforming the video surface, so copy that to the subtitles.
+            // TV has no pinch-zoom gesture, so skip the per-frame OnPreDrawListener overhead on TV.
+            if (!isLayout(TV)) {
+                val listener = ViewTreeObserver.OnPreDrawListener {
+                    playerView.videoSurfaceView?.let { surface -> view.copyTransformFrom(surface) }
+                    true
+                }
+                val observer = container.viewTreeObserver
+                observer.addOnPreDrawListener(listener)
+                overlayObserver = observer to listener
             }
-            val observer = container.viewTreeObserver
-            observer.addOnPreDrawListener(listener)
-            overlayObserver = observer to listener
         } catch (t: Throwable) {
             logError(t)
         }
@@ -409,8 +430,12 @@ class LibassSubtitleSupport private constructor(
 
         override fun onDraw(canvas: Canvas) {
             val bitmap = shownBitmap ?: return
-            destination.set(0, 0, width, height)
-            canvas.drawBitmap(bitmap, null, destination, paint)
+            if (bitmap.width == width && bitmap.height == height) {
+                canvas.drawBitmap(bitmap, 0f, 0f, null)
+            } else {
+                destination.set(0, 0, width, height)
+                canvas.drawBitmap(bitmap, null, destination, paint)
+            }
         }
     }
 
@@ -597,6 +622,8 @@ class LibassSubtitleSupport private constructor(
                     LibassNative.libraryDone(library)
                 } catch (t: Throwable) {
                     logError(t)
+                } finally {
+                    buffers.fill(null)
                 }
             }
         }

@@ -138,10 +138,16 @@ private class FocusOutlineNode(
         if (!isAttached) return
         invalidateDraw()
         animJob = coroutineScope.launch {
-            focusAlpha.animateTo(
-                targetValue = if (nowFocused) 1f else 0f,
-                animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
-            )
+            try {
+                focusAlpha.animateTo(
+                    targetValue = if (nowFocused) 1f else 0f,
+                    animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
+                )
+            } finally {
+                if (!isFocused) {
+                    animJob = null
+                }
+            }
         }
     }
 
@@ -153,6 +159,7 @@ private class FocusOutlineNode(
 
     override fun ContentDrawScope.draw() {
         drawContent()
+        if (!isFocused && animJob?.isActive != true) return
         val alpha = focusAlpha.value
         if (alpha <= 0.001f) return
 

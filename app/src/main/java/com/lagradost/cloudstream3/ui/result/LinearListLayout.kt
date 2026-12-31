@@ -10,6 +10,7 @@ import com.lagradost.cloudstream3.FocusDirection
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
+import com.lagradost.cloudstream3.utils.AppContextUtils.isLowRamDevice
 
 const val FOCUS_SELF = View.NO_ID - 1
 const val FOCUS_INHERIT = FOCUS_SELF - 1
@@ -27,7 +28,11 @@ fun RecyclerView?.setLinearListLayout(
     val lm = (existing ?: LinearListLayout(ctx)).apply {
         if (isHorizontal) {
             setHorizontal()
-            initialPrefetchItemCount = if (isLayout(TV)) 8 else 4
+            initialPrefetchItemCount = when {
+                !isLayout(TV) -> 4
+                ctx.isLowRamDevice() -> 5
+                else -> 8
+            }
         } else {
             setVertical()
         }
@@ -63,12 +68,16 @@ open class LinearListLayout(context: Context?) :
 
     private fun getCorrectParent(focused: View?): View? {
         if (focused == null) return null
+        var prev: View? = null
         var current: View? = focused
-        val last: ArrayList<View> = arrayListOf(focused)
         while (current != null && current !is RecyclerView) {
-            current = (current.parent as? View?)?.also { last.add(it) }
+            val next = current.parent as? View
+            if (next != null) {
+                prev = current
+            }
+            current = next
         }
-        return last.getOrNull(last.count() - 2)
+        return prev
     }
 
     private fun getPosition(view: View?): Int? {

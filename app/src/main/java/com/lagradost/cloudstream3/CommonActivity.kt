@@ -61,6 +61,7 @@ import com.lagradost.cloudstream3.utils.UIHelper.toPx
 import com.lagradost.cloudstream3.utils.UiText
 import java.lang.ref.WeakReference
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
 import kotlin.math.min
 import org.schabi.newpipe.extractor.NewPipe
@@ -123,6 +124,8 @@ object CommonActivity {
     var appliedColor: Int = 0
 
     private var currentToast: Toast? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val processInitialized = AtomicBoolean(false)
 
     fun showToast(@StringRes message: Int, duration: Int? = null) {
         val act = activity ?: return
@@ -193,11 +196,10 @@ object CommonActivity {
             currentToast = toast
             toast.show()
 
-            val handler = Handler(Looper.getMainLooper())
             val ref = WeakReference(toast)
 
             /* Clean up activity leak */
-            handler.postDelayed({
+            mainHandler.postDelayed({
                 if (ref.get() == currentToast) {
                     currentToast = null
                 }
@@ -224,11 +226,20 @@ object CommonActivity {
         val locale = Locale.forLanguageTag(languageTag)
         val resources: Resources = context.resources
         val config = resources.configuration
+        val currentLocale = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            config.locales.get(0)
+        } else {
+            @Suppress("DEPRECATION")
+            config.locale
+        }
+        if (currentLocale != null &&
+            currentLocale.toLanguageTag().equals(locale.toLanguageTag(), ignoreCase = true) &&
+            Locale.getDefault().toLanguageTag().equals(locale.toLanguageTag(), ignoreCase = true)
+        ) {
+            return
+        }
         Locale.setDefault(locale)
         config.setLocale(locale)
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N)
-            context.createConfigurationContext(config)
 
         @Suppress("DEPRECATION")
         resources.updateConfiguration(
@@ -245,13 +256,17 @@ object CommonActivity {
 
     fun init(act: Activity) {
         setActivityInstance(act)
-        ioSafe { Torrent.deleteAllFiles() }
         val componentActivity = activity as? ComponentActivity ?: return
 
         componentActivity.updateLocale()
         componentActivity.updateTv()
-        AccountManager.initMainAPI()
-        NewPipe.init(DownloaderTestImpl.getInstance())
+        if (processInitialized.compareAndSet(false, true)) {
+            AccountManager.initMainAPI()
+            ioSafe {
+                Torrent.deleteAllFiles()
+                NewPipe.init(DownloaderTestImpl.getInstance())
+            }
+        }
 
         // Avoid a memory leak when storing activityResultLauncher
         val weakActivity = WeakReference(act)

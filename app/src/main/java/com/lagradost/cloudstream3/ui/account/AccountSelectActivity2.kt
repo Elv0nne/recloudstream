@@ -1,6 +1,7 @@
 package com.lagradost.cloudstream3.ui.account
 
 import android.annotation.SuppressLint
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.compose.setContent
@@ -54,8 +55,29 @@ class AccountSelectActivity2 : FragmentActivity(), BiometricCallback {
          * In those cases we want to just go to the main activity instantly
          **/
         if (hasLoggedIn && !isEditingFromMainActivity && !isFromMainActivity) {
-            navigateToMainActivity()
+            navigateToMainActivity(noTransition = true)
             return
+        }
+
+        // Fast-path cold start when only the default unlocked account exists:
+        // avoid redundant CommonActivity.init(), theme/edge-to-edge setup, and
+        // SearchableData/AppSettings allocation before handing off to MainActivity.
+        if (!isFromMainActivity && !isEditingFromMainActivity) {
+            val savedAccounts = DataStoreHelper.accounts
+            val selectedIndex = DataStoreHelper.selectedKeyIndex
+            if (selectedIndex == 0 && savedAccounts.none { it.keyIndex != 0 }) {
+                val existingDefault = savedAccounts.firstOrNull { it.keyIndex == 0 }
+                if (existingDefault == null || existingDefault.lockPin == null) {
+                    val account = existingDefault ?: Account(
+                        keyIndex = 0,
+                        name = getString(R.string.default_account),
+                        defaultImageIndex = 0,
+                    )
+                    DataStoreHelper.setAccount(account, showToast = false)
+                    navigateToMainActivity(noTransition = true)
+                    return
+                }
+            }
         }
 
         /**
@@ -119,7 +141,7 @@ class AccountSelectActivity2 : FragmentActivity(), BiometricCallback {
                  * We avoid using the viewmodel Login as we
                  * can return *before* we load Compose code!
                  * */
-                navigateToMainActivity()
+                navigateToMainActivity(noTransition = true)
                 return
             }
         }
@@ -163,11 +185,19 @@ class AccountSelectActivity2 : FragmentActivity(), BiometricCallback {
     }
 
     @SuppressLint("UnsafeIntentLaunch")
-    private fun navigateToMainActivity() {
+    private fun navigateToMainActivity(noTransition: Boolean = false) {
         hasLoggedIn = true
         // We want to propagate any intent we get here to MainActivity since this is just an intermediary
         openActivity(MainActivity::class.java, baseIntent = intent)
         finish() // Finish the account selection activity
+        if (noTransition) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+            } else {
+                @Suppress("DEPRECATION")
+                overridePendingTransition(0, 0)
+            }
+        }
     }
 
     override fun onAuthenticationSuccess() {

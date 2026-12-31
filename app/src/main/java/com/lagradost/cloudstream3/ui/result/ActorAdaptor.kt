@@ -29,8 +29,9 @@ class ActorAdaptor(
     a.actor.name == b.actor.name
 })) {
     companion object {
+        private val OVERSHOOT_INTERPOLATOR = OvershootInterpolator()
         val sharedPool =
-            newSharedPool { setMaxRecycledViews(CONTENT, if (isLayout(TV)) 20 else 10) }
+            newSharedPool { setMaxRecycledViews(CONTENT, if (isLayout(TV)) 16 else 10) }
     }
 
     // Easier to store it here than to store it in the ActorData
@@ -46,6 +47,7 @@ class ActorAdaptor(
         when (val binding = holder.view) {
             is CastItemBinding -> {
                 clearImage(binding.actorImage)
+                clearImage(binding.voiceActorImage)
             }
         }
     }
@@ -61,7 +63,7 @@ class ActorAdaptor(
                 )
                 anim.fillAfter = true
                 anim.duration = 200
-                anim.interpolator = OvershootInterpolator()
+                anim.interpolator = OVERSHOOT_INTERPOLATOR
                 binding.voiceActorImageHolder2.startAnimation(anim)
             }
         }
@@ -80,12 +82,10 @@ class ActorAdaptor(
                     Pair(item.voiceActor?.image, item.actor.image)
                 }
 
-                // Fix tv focus escaping the recyclerview
-                if (position == 0) {
-                    itemView.nextFocusLeftId = R.id.result_cast_items
-                } else if ((position - 1) == itemCount) {
-                    itemView.nextFocusRightId = R.id.result_cast_items
-                }
+                // Fix tv focus escaping the recyclerview (reset on recycled middle items)
+                itemView.nextFocusLeftId = if (position == 0) R.id.result_cast_items else View.NO_ID
+                itemView.nextFocusRightId =
+                    if (position == itemCount - 1) R.id.result_cast_items else View.NO_ID
                 nextFocusUpId?.let {
                     itemView.nextFocusUpId = it
                 }
@@ -117,7 +117,11 @@ class ActorAdaptor(
                 }
 
                 binding.apply {
-                    actorImage.loadImage(mainImg)
+                    actorImage.loadImage(mainImg) {
+                        if (isLayout(TV)) {
+                            size(240, 360)
+                        }
+                    }
 
                     actorName.text = item.actor.name
                     item.role?.let {
@@ -153,7 +157,11 @@ class ActorAdaptor(
                         voiceActorName.text = item.voiceActor?.name
                         if (!vaImage.isNullOrEmpty())
                             voiceActorImageHolder.isVisible = true
-                        voiceActorImage.loadImage(vaImage)
+                        voiceActorImage.loadImage(vaImage) {
+                            if (isLayout(TV)) {
+                                size(160, 240)
+                            }
+                        }
                     }
                 }
             }

@@ -9,10 +9,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.integerArrayResource
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import com.lagradost.cloudstream3.APIHolder
@@ -121,6 +120,20 @@ object SettingsGeneralScreen : SearchableSettings {
                 (getNameNextToFlagEmoji(lang) ?: lang)
             }
         }
+        val tvTypeLabels = TvType.entries.map { stringResource(it.toStringRes()) }
+        val preferredMediaEntries = remember(tvTypeLabels) {
+            TvType.entries.zip(tvTypeLabels)
+                .associate { (type, label) -> type.ordinal.toString() to label }
+                .toPersistentMap()
+                .removing(TvType.AnimeMovie.ordinal.toString())
+        }
+        val config = LocalConfiguration.current
+        val dnsEntries = remember(context, config) {
+            val res = context.resources
+            res.getIntArray(R.array.dns_pref_values)
+                .zip(res.getStringArray(R.array.dns_pref))
+                .toMap()
+        }
 
         return persistentListOf(
             Preference.PreferenceGroup(title = stringResource(R.string.extension_language), preferenceItems = persistentListOf(
@@ -146,11 +159,7 @@ object SettingsGeneralScreen : SearchableSettings {
                     title = stringResource(R.string.preferred_media_settings),
                     icon = painterResource(R.drawable.movie_edit_24px),
                     preference = settings.provider.preferredMedia,
-                    entries = TvType.entries.associate {
-                        it.ordinal.toString() to stringResource(it.toStringRes())
-                    }
-                        // Ok this looks strange af, but we do this to avoid double movie
-                        .toPersistentMap().remove(TvType.AnimeMovie.ordinal.toString()), onValueChanged = { diff ->
+                    entries = preferredMediaEntries, onValueChanged = { diff ->
                         if(diff.contains(TvType.Movie.ordinal.toString())) {
                             settings.provider.preferredMedia.set(diff + TvType.AnimeMovie.ordinal.toString())
                         } else {
@@ -230,9 +239,7 @@ object SettingsGeneralScreen : SearchableSettings {
                         subtitle = stringResource(R.string.dns_pref_summary),
                         icon = painterResource(R.drawable.dns_24px),
                         preference = settings.general.dns,
-                        entries = integerArrayResource(R.array.dns_pref_values).zip(
-                            stringArrayResource(R.array.dns_pref)
-                        ).toMap(),
+                        entries = dnsEntries,
                         onValueChanged = { newValue ->
                             settings.general.dns.set(newValue) // Must set the value before initClient is called
                             (CloudStreamApp.context)?.let { ctx ->

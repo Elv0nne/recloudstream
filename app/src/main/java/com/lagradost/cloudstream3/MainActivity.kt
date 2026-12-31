@@ -9,6 +9,7 @@ import android.content.SharedPreferences
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Rect
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.AttributeSet
@@ -166,6 +167,7 @@ import com.lagradost.cloudstream3.utils.SnackbarHelper.showSnackbar
 import com.lagradost.cloudstream3.utils.TvChannelUtils
 import com.lagradost.cloudstream3.utils.UIHelper.changeStatusBarState
 import com.lagradost.cloudstream3.utils.UIHelper.checkWrite
+import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 import com.lagradost.cloudstream3.utils.UIHelper.enableEdgeToEdgeCompat
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
@@ -497,6 +499,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         super.onConfigurationChanged(newConfig)
         updateLocale() // android fucks me by chaining lang when rotating the phone
         updateTheme(this) // Update if system theme
+        window.setBackgroundDrawable(ColorDrawable(colorFromAttribute(R.attr.primaryBlackBackground)))
 
         val navHostFragment =
             supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
@@ -1248,8 +1251,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
     override fun onCreate(savedInstanceState: Bundle?) {
         app.initClient(this, ignoreSSL = false)
-        @OptIn(UnsafeSSL::class)
-        insecureApp.initClient(this, ignoreSSL = true)
 
         val settingsManager = PreferenceManager.getDefaultSharedPreferences(this)
 
@@ -1360,6 +1361,10 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             null
         }
 
+        // Replace @drawable/splash_background with a solid theme background once content is set
+        // to eliminate permanent splash-icon overdraw and logo bleed-through during fragment fades.
+        window.setBackgroundDrawable(ColorDrawable(colorFromAttribute(R.attr.primaryBlackBackground)))
+
         binding?.apply {
             fixSystemBarsPadding(
                 navView,
@@ -1375,8 +1380,11 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 padTop = false
             )
 
-            composeView.apply {
-                setContent {
+            // Defer Compose runtime + update-dialog composition until after the first Home frame
+            // so 32-bit TV cold startup paints immediately without blocking onCreate().
+            composeView.post {
+                if (isFinishing || isDestroyed) return@post
+                composeView.setContent {
                     CloudStreamThemeAppSettings {
                         MainActivityScreen.Content()
                     }
@@ -1429,11 +1437,17 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         ioSafe { SafeFile.check(this@MainActivity) }
 
         if (PluginManager.checkSafeModeFile()) {
+            ioSafe {
+                @OptIn(UnsafeSSL::class)
+                insecureApp.initClient(applicationContext, ignoreSSL = true)
+            }
             safe {
                 showToast(R.string.safe_mode_file, Toast.LENGTH_LONG)
             }
         } else if (lastError == null) {
             ioSafe {
+                @OptIn(UnsafeSSL::class)
+                insecureApp.initClient(applicationContext, ignoreSSL = true)
                 DataStoreHelper.currentHomePage?.let { homeApi ->
                     mainPluginsLoadedEvent.invoke(loadSinglePlugin(this@MainActivity, homeApi))
                 } ?: run {
@@ -1479,6 +1493,10 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
             }
         } else {
+            ioSafe {
+                @OptIn(UnsafeSSL::class)
+                insecureApp.initClient(applicationContext, ignoreSSL = true)
+            }
             val builder: AlertDialog.Builder = AlertDialog.Builder(this)
             builder.setTitle(R.string.safe_mode_title)
             builder.setMessage(R.string.safe_mode_description)

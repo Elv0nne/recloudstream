@@ -209,6 +209,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                 metadataScrim.isVisible = true
                 metadataScrim.animate()
                     .alpha(1f)
+                    .withLayer()
                     .setDuration(500L)
                     .setInterpolator(DecelerateInterpolator())
                     .start()
@@ -218,6 +219,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             if (metadataScrim.isVisible) {
                 metadataScrim.animate()
                     .alpha(0f)
+                    .withLayer()
                     .setDuration(300L)
                     .setInterpolator(AccelerateDecelerateInterpolator())
                     .withEndAction {
@@ -229,7 +231,10 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         }
     }
 
+    private val hideUiVisibilityRunnable = Runnable { updateUIVisibility() }
+
     override fun onDestroyView() {
+        playerBinding?.playerHolder?.removeCallbacks(hideUiVisibilityRunnable)
         playerHostView?.releaseOverlayLayoutListener()
         playerBinding = null
         super.onDestroyView()
@@ -314,11 +319,15 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                 exoProgress.isEnabled = isShowing // Prevent accidental clicks/drags
             }
 
+            playerHolder.removeCallbacks(hideUiVisibilityRunnable)
             if (isShowing) {
                 updateUIVisibility()
             } else {
                 toggleEpisodesOverlay(false)
-                playerHolder.postDelayed({ updateUIVisibility() }, 200)
+                playerHolder.postDelayed(
+                    hideUiVisibilityRunnable,
+                    if (isLayout(TV)) 130L else 200L
+                )
             }
 
             val titleMove = if (isShowing) 0f else -50.toPx.toFloat()

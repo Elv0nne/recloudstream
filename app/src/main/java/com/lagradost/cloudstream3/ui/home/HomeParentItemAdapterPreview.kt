@@ -525,9 +525,11 @@ class HomeParentItemAdapterPreview(
 
             previewViewpager.adapter = previewAdapter
             resumeRecyclerView.setRecycledViewPool(HomeChildItemAdapter.sharedPool)
+            resumeRecyclerView.setHasFixedSize(true)
             resumeRecyclerView.itemAnimator = null
             resumeRecyclerView.adapter = resumeAdapter
             bookmarkRecyclerView.setRecycledViewPool(HomeChildItemAdapter.sharedPool)
+            bookmarkRecyclerView.setHasFixedSize(true)
             bookmarkRecyclerView.itemAnimator = null
             bookmarkRecyclerView.adapter = bookmarkAdapter
 
@@ -559,9 +561,11 @@ class HomeParentItemAdapterPreview(
             headProfilePicCard?.isGone = isLayout(TV or EMULATOR)
             alternateHeadProfilePicCard?.isGone = isLayout(TV or EMULATOR)
 
-            (headProfilePic ?: alternateHeadProfilePic)?.observe(viewModel.currentAccount) { currentAccount ->
-                headProfilePic?.loadImage(currentAccount?.image)
-                alternateHeadProfilePic?.loadImage(currentAccount?.image)
+            if (!isLayout(TV or EMULATOR)) {
+                (headProfilePic ?: alternateHeadProfilePic)?.observe(viewModel.currentAccount) { currentAccount ->
+                    headProfilePic?.loadImage(currentAccount?.image)
+                    alternateHeadProfilePic?.loadImage(currentAccount?.image)
+                }
             }
 
             headProfilePicCard?.setOnClickListener {

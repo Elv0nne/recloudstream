@@ -2,6 +2,7 @@ package com.lagradost.cloudstream4.theme
 
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -22,28 +23,34 @@ import com.lagradost.cloudstream4.generated.resources.productsans_thinitalic
 import org.jetbrains.compose.resources.Font
 
 object AppFont {
-    val googleSans @Composable get() = FontFamily(
-        Font(Res.font.productsans_thin, weight = FontWeight.W100, style = FontStyle.Normal),
-        Font(Res.font.productsans_thinitalic, weight = FontWeight.W100, style = FontStyle.Italic),
-
-        Font(Res.font.productsans_light, weight = FontWeight.W300, style = FontStyle.Normal),
-        Font(Res.font.productsans_lightitalic, weight = FontWeight.W300, style = FontStyle.Italic),
-
-        Font(Res.font.productsans_regular, weight = FontWeight.W400, style = FontStyle.Normal),
-        Font(Res.font.productsans_italic, weight = FontWeight.W400, style = FontStyle.Italic),
-
-        Font(Res.font.productsans_medium, weight = FontWeight.W500, style = FontStyle.Normal),
-        Font(Res.font.productsans_mediumitalic, weight = FontWeight.W500, style = FontStyle.Italic),
-
-        Font(Res.font.productsans_bold, weight = FontWeight.W700, style = FontStyle.Normal),
-        Font(Res.font.productsans_bolditalic, weight = FontWeight.W700, style = FontStyle.Italic),
-
-        Font(Res.font.productsans_black, weight = FontWeight.W900, style = FontStyle.Normal),
-        Font(Res.font.productsans_blackitalic, weight = FontWeight.W900, style = FontStyle.Italic))
+    val googleSans @Composable get(): FontFamily {
+        val fThin = Font(Res.font.productsans_thin, weight = FontWeight.W100, style = FontStyle.Normal)
+        val fThinItalic = Font(Res.font.productsans_thinitalic, weight = FontWeight.W100, style = FontStyle.Italic)
+        val fLight = Font(Res.font.productsans_light, weight = FontWeight.W300, style = FontStyle.Normal)
+        val fLightItalic = Font(Res.font.productsans_lightitalic, weight = FontWeight.W300, style = FontStyle.Italic)
+        val fRegular = Font(Res.font.productsans_regular, weight = FontWeight.W400, style = FontStyle.Normal)
+        val fItalic = Font(Res.font.productsans_italic, weight = FontWeight.W400, style = FontStyle.Italic)
+        val fMedium = Font(Res.font.productsans_medium, weight = FontWeight.W500, style = FontStyle.Normal)
+        val fMediumItalic = Font(Res.font.productsans_mediumitalic, weight = FontWeight.W500, style = FontStyle.Italic)
+        val fBold = Font(Res.font.productsans_bold, weight = FontWeight.W700, style = FontStyle.Normal)
+        val fBoldItalic = Font(Res.font.productsans_bolditalic, weight = FontWeight.W700, style = FontStyle.Italic)
+        val fBlack = Font(Res.font.productsans_black, weight = FontWeight.W900, style = FontStyle.Normal)
+        val fBlackItalic = Font(Res.font.productsans_blackitalic, weight = FontWeight.W900, style = FontStyle.Italic)
+        return remember(
+            fThin, fThinItalic, fLight, fLightItalic, fRegular, fItalic,
+            fMedium, fMediumItalic, fBold, fBoldItalic, fBlack, fBlackItalic
+        ) {
+            FontFamily(
+                fThin, fThinItalic, fLight, fLightItalic, fRegular, fItalic,
+                fMedium, fMediumItalic, fBold, fBoldItalic, fBlack, fBlackItalic
+            )
+        }
+    }
 
     private val defaultTypography = androidx.compose.material3.Typography()
-    val typography @Composable get() =
-        googleSans.let { fontFamily ->
+    val typography @Composable get(): Typography {
+        val fontFamily = googleSans
+        return remember(fontFamily) {
             val lineHeight = 1.3.em
             Typography(
                 displayLarge = defaultTypography.displayLarge.copy(fontFamily = fontFamily, lineHeight = lineHeight),
@@ -67,5 +74,6 @@ object AppFont {
                 labelSmall = defaultTypography.labelSmall.copy(fontFamily = fontFamily, lineHeight = lineHeight)
             )
         }
+    }
 }
 

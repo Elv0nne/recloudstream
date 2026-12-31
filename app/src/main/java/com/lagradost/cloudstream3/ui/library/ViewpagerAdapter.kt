@@ -16,7 +16,6 @@ import com.lagradost.cloudstream3.ui.BaseAdapter
 import com.lagradost.cloudstream3.ui.BaseDiffCallback
 import com.lagradost.cloudstream3.ui.ViewHolderState
 import com.lagradost.cloudstream3.ui.home.getSafeParcelable
-import com.lagradost.cloudstream3.ui.search.SearchAdapter
 import com.lagradost.cloudstream3.ui.search.SearchClickCallback
 import com.lagradost.cloudstream3.ui.setRecycledViewPool
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
@@ -80,7 +79,7 @@ class ViewpagerAdapter(
         binding.pageRecyclerview.apply {
             spanCount = binding.root.context.getSpanCount()
             if (adapter == null) { //  || rebind
-                setRecycledViewPool(SearchAdapter.sharedPool)
+                setRecycledViewPool(PageAdapter.sharedPool)
                 itemAnimator = null
                 // Only add the items after it has been attached since the items rely on ItemWidth
                 // Which is only determined after the recyclerview is attached.

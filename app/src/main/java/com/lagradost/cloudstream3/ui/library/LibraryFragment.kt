@@ -10,11 +10,10 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS
 import android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
-import android.view.animation.AlphaAnimation
 import android.widget.TextView
 import androidx.annotation.StringRes
 import androidx.appcompat.widget.SearchView
-import androidx.core.view.allViews
+import androidx.core.view.children
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.fragment.app.activityViewModels
@@ -44,8 +43,10 @@ import com.lagradost.cloudstream3.ui.BaseFragment
 import com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_LOAD
 import com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_SHOW_METADATA
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
+import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLandscape
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
+import com.lagradost.cloudstream3.utils.AppContextUtils.isLowRamDevice
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadResult
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadSearchResult
 import com.lagradost.cloudstream3.utils.AppContextUtils.reduceDragSensitivity
@@ -101,8 +102,11 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
     private var tabLayoutMediator: TabLayoutMediator? = null
     private var tabSelectedListener: TabLayout.OnTabSelectedListener? = null
     private var loadingHandler: Handler? = null
+    private var searchCallback: Runnable? = null
 
     override fun onDestroyView() {
+        searchCallback?.let { binding?.mainSearch?.removeCallbacks(it) }
+        searchCallback = null
         binding?.libraryLoadingShimmer?.stopShimmer()
         loadingHandler?.removeCallbacksAndMessages(null)
         loadingHandler = null
@@ -160,10 +164,10 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                 }
             }
 
-        val searchCallback = Runnable {
+        val queryCallback = Runnable {
             val newText = binding.mainSearch.query.toString()
             libraryViewModel.sort(ListSorting.Query, newText)
-        }
+        }.also { searchCallback = it }
 
         binding.mainSearch.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
             override fun onQueryTextSubmit(query: String?): Boolean {
@@ -181,11 +185,11 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                     return true
                 }
 
-                binding.mainSearch.removeCallbacks(searchCallback)
+                binding.mainSearch.removeCallbacks(queryCallback)
 
                 // Delay the execution of the search operation by 1 second (adjust as needed)
                 // this prevents running search when the user is typing
-                binding.mainSearch.postDelayed(searchCallback, 1000)
+                binding.mainSearch.postDelayed(queryCallback, 1000)
 
                 return true
             }
@@ -334,7 +338,7 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
         }
 
         binding.apply {
-            viewpager.offscreenPageLimit = 2
+            viewpager.offscreenPageLimit = if (context?.isLowRamDevice() == true) 1 else 2
             viewpager.reduceDragSensitivity()
             searchBar.setExpanded(true)
         }
@@ -426,21 +430,23 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                         }
 
                         // Since the animation to scroll multiple items is so much its better to just hide
-                        // the viewpager a bit while the fastest animation is running
+                        // the viewpager briefly while jumping across distant tabs.
                         fun hideViewpager(distance: Int) {
-                            if (distance < 3) return
-
-                            val hideAnimation = AlphaAnimation(1f, 0f).apply {
-                                duration = distance * 50L
-                                fillAfter = true
-                            }
-                            val showAnimation = AlphaAnimation(0f, 1f).apply {
-                                duration = distance * 50L
-                                startOffset = distance * 100L
-                                fillAfter = true
-                            }
-                            viewpager.startAnimation(hideAnimation)
-                            viewpager.startAnimation(showAnimation)
+                            if (distance < 3 || isLayout(TV)) return
+                            val fadeMs = (distance * 40L).coerceAtMost(180L)
+                            viewpager.animate().cancel()
+                            viewpager.animate()
+                                .alpha(0f)
+                                .withLayer()
+                                .setDuration(fadeMs)
+                                .withEndAction {
+                                    viewpager.animate()
+                                        .alpha(1f)
+                                        .withLayer()
+                                        .setDuration(fadeMs)
+                                        .start()
+                                }
+                                .start()
                         }
 
                         tabLayoutMediator?.detach()
@@ -494,17 +500,16 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
 
         observe(libraryViewModel.currentPage) { position ->
             updateRandomVisibility(binding)
-            val all = binding.viewpager.allViews.toList()
-                .filterIsInstance<AutofitRecyclerView>()
-
-            all.forEach { view ->
-                view.isVisible = view.tag == position
-                view.isFocusable = view.tag == position
-
-                if (view.tag == position)
-                    view.descendantFocusability = FOCUS_AFTER_DESCENDANTS
-                else
-                    view.descendantFocusability = FOCUS_BLOCK_DESCENDANTS
+            val pagerRecycler = binding.viewpager.getChildAt(0) as? RecyclerView ?: return@observe
+            for (child in pagerRecycler.children) {
+                val view = (child as? AutofitRecyclerView)
+                    ?: child.findViewById<AutofitRecyclerView>(R.id.page_recyclerview)
+                    ?: continue
+                val isCurrent = view.tag == position
+                view.isVisible = isCurrent
+                view.isFocusable = isCurrent
+                view.descendantFocusability =
+                    if (isCurrent) FOCUS_AFTER_DESCENDANTS else FOCUS_BLOCK_DESCENDANTS
             }
         }
     }

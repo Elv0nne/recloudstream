@@ -261,6 +261,8 @@ object ResultFragment {
         logoView.loadImage(
             imageData = UiImage.Image(url, headers = headers),
             builder = {
+                // Logos display inside a max 220x72dp slot; capping decode prevents 4K PNGs (~12 MB) on TV.
+                size(640, 220)
                 listener(
                     onSuccess = { _, _ ->
                         logoView.isVisible = true

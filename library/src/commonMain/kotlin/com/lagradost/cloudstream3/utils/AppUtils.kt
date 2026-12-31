@@ -11,10 +11,25 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.serializer
 import kotlinx.serialization.serializerOrNull
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.reflect.KClass
 
 @OptIn(ExperimentalSerializationApi::class, InternalSerializationApi::class)
 object AppUtils {
+    private val NO_SERIALIZER = Any()
+    private val serializerCache = ConcurrentHashMap<KClass<*>, Any>()
+
+    private fun <T : Any> resolveSerializer(kClass: KClass<T>): KSerializer<T>? {
+        val cached = serializerCache[kClass]
+        if (cached != null) {
+            @Suppress("UNCHECKED_CAST")
+            return if (cached === NO_SERIALIZER) null else cached as KSerializer<T>
+        }
+        val resolved = kClass.serializerOrNull() ?: json.serializersModule.getContextual(kClass)
+        serializerCache.putIfAbsent(kClass, resolved ?: NO_SERIALIZER)
+        return resolved
+    }
+
     /** Any object as a JSON string */
     fun Any.toJson(): String {
         if (this is String) return this
@@ -26,8 +41,7 @@ object AppUtils {
     fun Any.toJsonLiteral(): String {
         // @Serializable generates a serializer at compile time; contextual serializers are
         // registered manually in serializersModule, we need both to support all cases
-        val serializer =
-            this::class.serializerOrNull() ?: json.serializersModule.getContextual(this::class)
+        val serializer = resolveSerializer(this::class)
         return if (serializer != null) {
             try {
                 @Suppress("UNCHECKED_CAST")
@@ -43,7 +57,7 @@ object AppUtils {
 
     @InternalAPI
     fun <T : Any> parseJson(value: String, kClass: KClass<T>): T {
-        val serializer = kClass.serializerOrNull() ?: json.serializersModule.getContextual(kClass)
+        val serializer = resolveSerializer(kClass)
         if (serializer != null) {
             try {
                 return json.decodeFromString(serializer, value)

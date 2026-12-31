@@ -179,6 +179,9 @@ class PlayerView @JvmOverloads constructor(
     /** Auto-hide */
     private var autoHideToken = 0
     private val autoHideHandler = Handler(Looper.getMainLooper())
+    private val remainingTimeBuilder = StringBuilder(16)
+    private var lastRemainingSeconds: Long = Long.MIN_VALUE
+    private var lastAtLiveEdge: Boolean? = null
 
     /** View references (populated by bindViews) */
 
@@ -500,6 +503,8 @@ class PlayerView @JvmOverloads constructor(
         gestureHelper.release()
         autoHideHandler.removeCallbacksAndMessages(null)
         unregisterPipReceiver(context as? Activity)
+        lastRemainingSeconds = Long.MIN_VALUE
+        lastAtLiveEdge = null
 
         keepScreenOn(false)
     }
@@ -845,27 +850,39 @@ class PlayerView @JvmOverloads constructor(
         durationMode = showRemaining
         exoDuration?.isInvisible = showRemaining
         timeLeft?.isVisible = showRemaining
+        lastRemainingSeconds = Long.MIN_VALUE
+        lastAtLiveEdge = null
         if (showRemaining) updateRemainingTime()
     }
 
     fun updateRemainingTime() {
-        val duration = player.getDuration()
-        val position = player.getPosition()
-
-        if (exoProgress?.isAtLiveEdge() == true) {
-            timeLeft?.alpha = 0f
-            exoDuration?.alpha = 0f
-            timeLive?.isVisible = true
-        } else {
-            timeLeft?.alpha = 1f
-            exoDuration?.alpha = 1f
-            timeLive?.isVisible = false
+        val atLiveEdge = exoProgress?.isAtLiveEdge() == true
+        if (atLiveEdge != lastAtLiveEdge) {
+            lastAtLiveEdge = atLiveEdge
+            if (atLiveEdge) {
+                timeLeft?.alpha = 0f
+                exoDuration?.alpha = 0f
+                timeLive?.isVisible = true
+            } else {
+                timeLeft?.alpha = 1f
+                exoDuration?.alpha = 1f
+                timeLive?.isVisible = false
+            }
         }
 
+        val targetTimeLeft = timeLeft
+        if (atLiveEdge || targetTimeLeft == null || !targetTimeLeft.isVisible) return
+
+        val duration = player.getDuration()
+        val position = player.getPosition()
         if (duration != null && duration > 1 && position != null) {
-            val remainingTimeSeconds = (duration - position + 500) / 1000
-            @SuppressLint("SetTextI18n")
-            timeLeft?.text = "-${DateUtils.formatElapsedTime(remainingTimeSeconds)}"
+            val remainingTimeSeconds = ((duration - position + 500) / 1000).coerceAtLeast(0L)
+            if (remainingTimeSeconds == lastRemainingSeconds) return
+            lastRemainingSeconds = remainingTimeSeconds
+            remainingTimeBuilder.setLength(0)
+            DateUtils.formatElapsedTime(remainingTimeBuilder, remainingTimeSeconds)
+            remainingTimeBuilder.insert(0, '-')
+            targetTimeLeft.text = remainingTimeBuilder.toString()
         }
     }
 

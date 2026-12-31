@@ -700,6 +700,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 homeViewModel, accountViewModel
             )
             homeMasterRecycler.setRecycledViewPool(ParentItemAdapter.sharedPool)
+            homeMasterRecycler.setHasFixedSize(true)
             homeMasterRecycler.itemAnimator = null
             if (isLayout(TV)) {
                 homeMasterRecycler.setItemViewCacheSize(if (context?.isLowRamDevice() == true) 2 else 4)

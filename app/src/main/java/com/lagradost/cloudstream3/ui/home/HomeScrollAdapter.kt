@@ -4,6 +4,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.core.view.isGone
+import coil3.request.allowRgb565
 import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.databinding.HomeScrollViewBinding
 import com.lagradost.cloudstream3.databinding.HomeScrollViewTvBinding
@@ -15,6 +16,7 @@ import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.html
+import com.lagradost.cloudstream3.utils.AppContextUtils.isLowRamDevice
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 
 class HomeScrollAdapter(
@@ -80,8 +82,15 @@ class HomeScrollAdapter(
                     callback.invoke(view ?: return@setOnClickListener, position, item)
                 }
                 binding.homeScrollPreview.loadImage(posterUrl, item.posterHeaders) {
-                    // Match Google TV 1080p UI plane instead of decoding 4K fanart (~36 MB/image) on 3 GB RAM TVs
-                    size(1920, 1080)
+                    // Full-bleed TV hero backdrop: disable RGB_565 so dark cinema gradients
+                    // stay smooth without 16-bit color banding; decode at 720p on 1-2 GB RAM TVs
+                    // (~3.7 MB ARGB_8888, less than 1080p RGB_565) and 1080p on >=3 GB TVs.
+                    allowRgb565(false)
+                    if (binding.homeScrollPreview.context.isLowRamDevice()) {
+                        size(1280, 720)
+                    } else {
+                        size(1920, 1080)
+                    }
                 }
             }
         }

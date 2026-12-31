@@ -2,6 +2,7 @@ package com.lagradost.cloudstream3
 
 import android.app.Activity
 import android.app.Application
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
@@ -16,7 +17,9 @@ import com.lagradost.api.setContext
 import com.lagradost.cloudstream3.BuildConfig
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.mvvm.safeAsync
+import com.lagradost.cloudstream3.network.evictIdleHttpConnections
 import com.lagradost.cloudstream3.plugins.PluginManager
+import com.lagradost.cloudstream3.ui.clearAllSharedPools
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
@@ -29,6 +32,7 @@ import com.lagradost.cloudstream3.utils.DataStore.removeKey
 import com.lagradost.cloudstream3.utils.DataStore.removeKeys
 import com.lagradost.cloudstream3.utils.DataStore.setKey
 import com.lagradost.cloudstream3.utils.ImageLoader.buildImageLoader
+import com.lagradost.cloudstream3.utils.UIHelper
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.io.FileNotFoundException
@@ -91,9 +95,49 @@ class CloudStreamApp : Application(), SingletonImageLoader.Factory {
         context = base
     }
 
+    @Volatile
+    private var coilInitialized = false
+
     override fun newImageLoader(context: PlatformContext): ImageLoader {
         // Coil module will be initialized globally when first loadImage() is invoked.
+        coilInitialized = true
         return buildImageLoader(applicationContext)
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        @Suppress("DEPRECATION")
+        val isPressureOrHidden =
+            level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+                level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+                level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+        if (isPressureOrHidden) {
+            safe { UIHelper.createPaletteAsyncCache.clear() }
+            evictIdleHttpConnections()
+        }
+        @Suppress("DEPRECATION")
+        if (level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+            level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+        ) {
+            safe { clearAllSharedPools() }
+        }
+        @Suppress("DEPRECATION")
+        if (coilInitialized &&
+            (level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+                level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
+        ) {
+            safe { SingletonImageLoader.get(applicationContext).memoryCache?.clear() }
+        }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        safe { UIHelper.createPaletteAsyncCache.clear() }
+        evictIdleHttpConnections()
+        safe { clearAllSharedPools() }
+        if (coilInitialized) {
+            safe { SingletonImageLoader.get(applicationContext).memoryCache?.clear() }
+        }
     }
 
     companion object {

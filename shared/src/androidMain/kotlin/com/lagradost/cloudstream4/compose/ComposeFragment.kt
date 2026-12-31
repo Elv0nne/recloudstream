@@ -8,6 +8,7 @@ import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -33,10 +34,11 @@ fun Screen.createComposeView(
 @Composable
 fun CloudStreamThemeAppSettings(content: @Composable () -> Unit) {
     val settings = rememberAppSettings()
+    val context = LocalContext.current
     val mode by settings.ui.theme.collectAsState()
     val primaryColor by settings.ui.primaryColor.collectAsState()
     val layout by settings.ui.layout.collectAsState()
-    val layoutFlag = DeviceLayout.layoutToFlag(LocalContext.current, layout)
+    val layoutFlag = remember(context, layout) { DeviceLayout.layoutToFlag(context, layout) }
 
     CloudStreamTheme(
         mode = perfToMode(mode),
@@ -45,9 +47,10 @@ fun CloudStreamThemeAppSettings(content: @Composable () -> Unit) {
         val backDispatcher = checkNotNull(LocalOnBackPressedDispatcherOwner.current) {
             "No OnBackPressedDispatcherOwner was provided via LocalOnBackPressedDispatcherOwner"
         }.onBackPressedDispatcher
+        val onBackPressed = remember(backDispatcher) { backDispatcher::onBackPressed }
 
         CompositionLocalProvider(
-            LocalBackPress provides backDispatcher::onBackPressed,
+            LocalBackPress provides onBackPressed,
             DeviceLayout.LocalLayout provides layoutFlag,
             LocalFocusOutlineDefault provides (layoutFlag and (TV or EMULATOR)),
         ) {

@@ -3,6 +3,8 @@ package com.lagradost.cloudstream3.ui.search
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Color
+import android.os.Build
 import android.view.View
 import android.view.animation.PathInterpolator
 import android.widget.ImageView
@@ -24,6 +26,7 @@ import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.getNameFull
 import com.lagradost.cloudstream3.utils.AppContextUtils.getShortSeasonText
+import com.lagradost.cloudstream3.utils.AppContextUtils.isLowRamDevice
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.DataStoreHelper.fixVisual
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
@@ -53,6 +56,7 @@ object SearchResultBuilder {
         view.animate().cancel()
         if (view.scaleX != 1f) view.scaleX = 1f
         if (view.scaleY != 1f) view.scaleY = 1f
+        if (view.translationZ != 0f) view.translationZ = 0f
     }
 
     private class CardViewRefs(itemView: View) {
@@ -155,6 +159,12 @@ object SearchResultBuilder {
                 cardView.foreground = null
                 itemView.isFocusableInTouchMode = true
                 itemView.isFocusable = true
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    // Transparent shadow colors let translationZ raise the focused card above
+                    // neighbors during 1.05x scale without triggering GPU shadow rendering.
+                    itemView.outlineAmbientShadowColor = Color.TRANSPARENT
+                    itemView.outlineSpotShadowColor = Color.TRANSPARENT
+                }
             } else {
                 bg.setOnClickListener(onClick)
                 bg.setOnLongClickListener(onLongClick)
@@ -164,6 +174,9 @@ object SearchResultBuilder {
             itemView.setOnFocusChangeListener { view, hasFocus ->
                 if (isLayout(TV)) {
                     view.animate().cancel()
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        view.translationZ = if (hasFocus) 1f else 0f
+                    }
                     val targetScale = if (hasFocus) TV_FOCUS_SCALE else 1.0f
                     view.animate()
                         .scaleX(targetScale)
@@ -258,9 +271,13 @@ object SearchResultBuilder {
         if (!card.posterUrl.isNullOrEmpty()) {
             cardView.loadImage(card.posterUrl, card.posterHeaders) {
                 if (isLayout(TV)) {
-                    // Cap poster decode on TV (e.g. 3 GB RAM Mali-G52) so 2000x3000 TMDB posters
-                    // don't consume 24 MB each; 480x720 stays sharp on 65" 4K TV cards.
-                    size(480, 720)
+                    // On 1-2 GB 32-bit TVs, 320x480 is still >1.3x supersampled over the 228x360px
+                    // 1080p card size while 2.25x faster to decode and holding 2.25x more posters in cache.
+                    if (itemView.context.isLowRamDevice()) {
+                        size(320, 480)
+                    } else {
+                        size(480, 720)
+                    }
                 }
                 error { getImageFromDrawable(itemView.context, R.drawable.default_cover) }
             }

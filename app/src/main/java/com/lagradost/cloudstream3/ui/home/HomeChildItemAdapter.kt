@@ -211,9 +211,8 @@ open class HomeChildItemAdapter(
             is HomeResultGridExpandedBinding -> {
                 updateLayoutParms(binding.backgroundCard, setWidth, setHeight)
 
-                if (isFirstItem) { // to fix tv
-                    binding.backgroundCard.nextFocusLeftId = R.id.nav_rail_view
-                }
+                binding.backgroundCard.nextFocusLeftId =
+                    if (isFirstItem) R.id.nav_rail_view else View.NO_ID
             }
         }
     }

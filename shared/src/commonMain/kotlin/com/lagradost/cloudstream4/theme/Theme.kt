@@ -47,11 +47,21 @@ enum class CloudStreamThemeMode {
 
 @Composable
 fun modeToTheme(mode : CloudStreamThemeMode, primaryColor: CloudStreamPrimaryColor) : CloudStreamColorScheme {
-    val dynamicTheme = DeviceTheme.resolveDynamicTheme()
-    val dynamicPrimary = DeviceTheme.resolveDynamicPrimaryColor()
-    val dynamicSecondary = DeviceTheme.resolveDynamicSecondaryColor()
-    val systemDark = isSystemInDarkTheme()
-    val color = remember(mode, primaryColor, systemDark, dynamicTheme, dynamicPrimary, dynamicSecondary) {
+    // Only resolve Android 12+ dynamic system colors / system dark theme when actually requested,
+    // avoiding ~10 system colorResource lookups per composition on standard dark/AMOLED themes.
+    val dynamicTheme = if (mode == CloudStreamThemeMode.Dynamic) DeviceTheme.resolveDynamicTheme() else null
+    val dynamicPrimary = if (mode != CloudStreamThemeMode.Dynamic && primaryColor == CloudStreamPrimaryColor.DYNAMIC) {
+        DeviceTheme.resolveDynamicPrimaryColor()
+    } else {
+        null
+    }
+    val dynamicSecondary = if (mode != CloudStreamThemeMode.Dynamic && primaryColor == CloudStreamPrimaryColor.DYNAMIC_TWO) {
+        DeviceTheme.resolveDynamicSecondaryColor()
+    } else {
+        null
+    }
+    val systemDark = if (mode == CloudStreamThemeMode.FollowSystem) isSystemInDarkTheme() else false
+    return remember(mode, primaryColor, systemDark, dynamicTheme, dynamicPrimary, dynamicSecondary) {
         val base = when (mode) {
             CloudStreamThemeMode.Dark -> darkScheme()
             CloudStreamThemeMode.Amoled -> amoledScheme()
@@ -61,16 +71,15 @@ fun modeToTheme(mode : CloudStreamThemeMode, primaryColor: CloudStreamPrimaryCol
             CloudStreamThemeMode.Lavender -> lavenderScheme()
             CloudStreamThemeMode.SilentBlue -> silentBlueScheme()
             CloudStreamThemeMode.FollowSystem -> if (systemDark) darkScheme() else lightScheme()
-            CloudStreamThemeMode.Dynamic -> dynamicTheme
+            CloudStreamThemeMode.Dynamic -> dynamicTheme ?: darkScheme()
         }
         when {
             mode == CloudStreamThemeMode.Dynamic -> base
-            primaryColor == CloudStreamPrimaryColor.DYNAMIC -> base.copy(primary = dynamicPrimary)
-            primaryColor == CloudStreamPrimaryColor.DYNAMIC_TWO -> base.copy(primary = dynamicSecondary)
+            primaryColor == CloudStreamPrimaryColor.DYNAMIC -> base.copy(primary = dynamicPrimary ?: CloudStreamPrimaryColor.NORMAL.color)
+            primaryColor == CloudStreamPrimaryColor.DYNAMIC_TWO -> base.copy(primary = dynamicSecondary ?: CloudStreamPrimaryColor.NORMAL.color)
             else -> base.copy(primary = primaryColor.color)
         }
     }
-    return color
 }
 
 private fun CloudStreamColorScheme.toMaterial3ColorScheme() = if (isLight) {
@@ -121,11 +130,12 @@ fun CloudStreamTheme(
     content: @Composable () -> Unit,
 ) {
     val csColors = modeToTheme(mode, primaryColor)
+    val materialColors = remember(csColors) { csColors.toMaterial3ColorScheme() }
     val globalTransition = rememberInfiniteTransition(label = "GlobalSharedTransition")
     // We do not provide csColors as a global, because people should use MaterialTheme directly instead
     CompositionLocalProvider(LocalSharedInfiniteTransition provides globalTransition) {
         MaterialTheme(
-            colorScheme = csColors.toMaterial3ColorScheme(),
+            colorScheme = materialColors,
             content = content,
             typography = AppFont.typography
         )
