@@ -49,6 +49,7 @@ import androidx.core.graphics.alpha
 import androidx.core.graphics.blue
 import androidx.core.graphics.green
 import androidx.core.graphics.red
+import androidx.core.view.isNotEmpty
 import androidx.core.view.isVisible
 import androidx.core.view.marginBottom
 import androidx.core.view.marginLeft
@@ -117,11 +118,11 @@ object UIHelper {
         val maxTags = tags.take(10) // Limited because they are too much
         val resolvedTextColor = textColor?.let { context.colorFromAttribute(it) }
 
-        val canReuse = view.childCount > 0 && (0 until view.childCount).all { idx ->
+        val canReuse = view.isNotEmpty() && (0 until view.childCount).all { idx ->
             val child = view.getChildAt(idx)
             child is Chip && child.tag == style
         }
-        if (!canReuse && view.childCount > 0) {
+        if (!canReuse && view.isNotEmpty()) {
             view.removeAllViews()
         }
 

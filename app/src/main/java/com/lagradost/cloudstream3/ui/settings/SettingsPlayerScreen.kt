@@ -47,8 +47,10 @@ object SettingsPlayerScreen : SearchableSettings {
         val settings = rememberAppSettings()
 
         val context = LocalContext.current
+        val resources = LocalResources.current
+        val config = LocalConfiguration.current
         val defaultPlayerName = stringResource(R.string.player_settings_play_in_app)
-        val players = remember(context) {
+        val players = remember(context, config, defaultPlayerName) {
             mapOf("" to defaultPlayerName) + VideoClickActionHolder.getPlayers()
                 .associate { player ->
                     player.uniqueId() to (player.name.asStringNull(context)
@@ -58,7 +60,7 @@ object SettingsPlayerScreen : SearchableSettings {
 
         var cacheSize by remember { mutableLongStateOf(0L) }
         var cacheCleared by remember { mutableIntStateOf(0) }
-        val cacheDir = LocalContext.current.cacheDir
+        val cacheDir = context.cacheDir
         LaunchedEffect(cacheCleared) {
             withContext(Dispatchers.IO) {
                 cacheSize = getFolderSize(cacheDir)
@@ -83,8 +85,6 @@ object SettingsPlayerScreen : SearchableSettings {
                 SoftwareDecoding.HardwareThenSoftware to hwSwLabel,
             )
         }
-        val resources = LocalResources.current
-        val config = LocalConfiguration.current
         val limitTitleEntries = remember(resources, config) {
             resources.getIntArray(R.array.limit_title_pref_values)
                 .zip(resources.getStringArray(R.array.limit_title_pref_names))
@@ -414,7 +414,7 @@ object SettingsPlayerScreen : SearchableSettings {
                     Preference.PreferenceItem.TextPreference(
                         icon = painterResource(R.drawable.ic_baseline_delete_outline_24),
                         title = stringResource(R.string.video_buffer_clear_settings),
-                        subtitle = formatShortFileSize(LocalContext.current, cacheSize),
+                        subtitle = formatShortFileSize(context, cacheSize),
                         onClick = {
                             ioSafe {
                                 cacheDir.deleteRecursively()

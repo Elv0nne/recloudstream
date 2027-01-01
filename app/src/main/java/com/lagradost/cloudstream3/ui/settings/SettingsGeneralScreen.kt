@@ -109,11 +109,13 @@ object SettingsGeneralScreen : SearchableSettings {
             )
         }
 
+        val resources = LocalResources.current
+        val config = LocalConfiguration.current
         val default = AllLanguagesName to stringResource(R.string.all_languages_preference)
         val appLanguageEntries = remember {
             appLanguages.associate { (name, code) -> (code to (name to code).nameNextToFlagEmoji()) }
         }
-        val providerLanguageEntries = remember(default) {
+        val providerLanguageEntries = remember(default, config) {
             val languages = APIHolder.apis.withLock {
                 APIHolder.apis.map { api -> api.lang }.distinct()
             }.sortedBy { fromTagToLanguageName(it) ?: it }
@@ -128,8 +130,6 @@ object SettingsGeneralScreen : SearchableSettings {
                 .toPersistentMap()
                 .removing(TvType.AnimeMovie.ordinal.toString())
         }
-        val resources = LocalResources.current
-        val config = LocalConfiguration.current
         val dnsEntries = remember(resources, config) {
             resources.getIntArray(R.array.dns_pref_values)
                 .zip(resources.getStringArray(R.array.dns_pref))

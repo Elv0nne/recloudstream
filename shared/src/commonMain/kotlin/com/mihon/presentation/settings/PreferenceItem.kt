@@ -2,6 +2,7 @@ package com.mihon.presentation.settings
 
 import com.mihon.presentation.settings.widget.ColorPreferenceWidget
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -14,11 +15,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -45,6 +44,11 @@ val LocalPreferenceMinHeight = compositionLocalOf(structuralEqualityPolicy()) { 
 private val PreferenceEnterTransition = expandVertically(tween(140)) + fadeIn(tween(140))
 private val PreferenceExitTransition = shrinkVertically(tween(140)) + fadeOut(tween(140))
 
+private class VisibilityAnimationHost(
+    var useAnimatedVisibility: Boolean,
+    var initialVisible: Boolean,
+)
+
 @Composable
 fun StatusWrapper(
     item: Preference.PreferenceItem<*, *>,
@@ -53,33 +57,37 @@ fun StatusWrapper(
 ) {
     val enabled = item.enabled
     val highlighted = item.title == highlightKey
-    var animateVisibility by remember { mutableStateOf(!enabled) }
-    if (!enabled && !animateVisibility) {
-        animateVisibility = true
+    // Avoid allocating an AnimatedVisibility transition for items that remain enabled,
+    // while preserving the exit animation smoothly if an enabled item later becomes disabled.
+    val visibilityHost = remember {
+        VisibilityAnimationHost(
+            useAnimatedVisibility = !enabled,
+            initialVisible = enabled,
+        )
     }
-    if (!animateVisibility) {
-        if (highlighted) {
-            CompositionLocalProvider(
-                LocalPreferenceHighlighted provides true,
-                content = content,
-            )
-        } else {
-            content()
-        }
+    if (!enabled && !visibilityHost.useAnimatedVisibility) {
+        visibilityHost.useAnimatedVisibility = true
+        visibilityHost.initialVisible = true
+    }
+    if (!visibilityHost.useAnimatedVisibility) {
+        CompositionLocalProvider(
+            LocalPreferenceHighlighted provides highlighted,
+            content = content,
+        )
     } else {
+        val visibleState = remember { MutableTransitionState(visibilityHost.initialVisible) }
+        if (visibleState.targetState != enabled) {
+            visibleState.targetState = enabled
+        }
         AnimatedVisibility(
-            visible = enabled,
+            visibleState = visibleState,
             enter = PreferenceEnterTransition,
             exit = PreferenceExitTransition,
         ) {
-            if (highlighted) {
-                CompositionLocalProvider(
-                    LocalPreferenceHighlighted provides true,
-                    content = content,
-                )
-            } else {
-                content()
-            }
+            CompositionLocalProvider(
+                LocalPreferenceHighlighted provides highlighted,
+                content = content,
+            )
         }
     }
 }
