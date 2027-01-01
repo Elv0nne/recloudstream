@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.PreviewLightDark
@@ -127,11 +128,11 @@ object SettingsGeneralScreen : SearchableSettings {
                 .toPersistentMap()
                 .removing(TvType.AnimeMovie.ordinal.toString())
         }
+        val resources = LocalResources.current
         val config = LocalConfiguration.current
-        val dnsEntries = remember(context, config) {
-            val res = context.resources
-            res.getIntArray(R.array.dns_pref_values)
-                .zip(res.getStringArray(R.array.dns_pref))
+        val dnsEntries = remember(resources, config) {
+            resources.getIntArray(R.array.dns_pref_values)
+                .zip(resources.getStringArray(R.array.dns_pref))
                 .toMap()
         }
 

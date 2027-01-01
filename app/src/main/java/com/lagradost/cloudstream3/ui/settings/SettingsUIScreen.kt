@@ -13,7 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -80,13 +80,12 @@ object SettingsUIScreen : SearchableSettings {
     @Composable
     override fun getPreferences(): List<Preference> {
         val settings = rememberAppSettings()
-        val context = LocalContext.current
+        val resources = LocalResources.current
         val config = LocalConfiguration.current
 
-        val primaryColorEntries = remember(context, config) {
-            val res = context.resources
-            res.getStringArray(R.array.themes_overlay_names_values)
-                .zip(res.getStringArray(R.array.themes_overlay_names))
+        val primaryColorEntries = remember(resources, config) {
+            resources.getStringArray(R.array.themes_overlay_names_values)
+                .zip(resources.getStringArray(R.array.themes_overlay_names))
                 .toMap().toPersistentMap().mutate { map ->
                     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
                         map.remove("Monet")
@@ -94,10 +93,9 @@ object SettingsUIScreen : SearchableSettings {
                     }
                 }
         }
-        val themeEntries = remember(context, config) {
-            val res = context.resources
-            res.getStringArray(R.array.themes_names_values)
-                .zip(res.getStringArray(R.array.themes_names))
+        val themeEntries = remember(resources, config) {
+            resources.getStringArray(R.array.themes_names_values)
+                .zip(resources.getStringArray(R.array.themes_names))
                 .toMap().toPersistentMap().mutate { map ->
                     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
                         map.remove("Monet")
@@ -107,16 +105,14 @@ object SettingsUIScreen : SearchableSettings {
                     }
                 }
         }
-        val layoutEntries = remember(context, config) {
-            val res = context.resources
-            res.getIntArray(R.array.app_layout_values)
-                .zip(res.getStringArray(R.array.app_layout))
+        val layoutEntries = remember(resources, config) {
+            resources.getIntArray(R.array.app_layout_values)
+                .zip(resources.getStringArray(R.array.app_layout))
                 .toMap().toPersistentMap()
         }
-        val confirmExitEntries = remember(context, config) {
-            val res = context.resources
-            res.getIntArray(R.array.confirm_exit_values)
-                .zip(res.getStringArray(R.array.confirm_exit))
+        val confirmExitEntries = remember(resources, config) {
+            resources.getIntArray(R.array.confirm_exit_values)
+                .zip(resources.getStringArray(R.array.confirm_exit))
                 .toMap()
         }
         val qualityLabels = SearchQuality.entries.map { stringResource(it.toStringRes()) }

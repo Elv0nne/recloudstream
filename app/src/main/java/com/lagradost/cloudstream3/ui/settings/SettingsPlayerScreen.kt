@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import com.lagradost.cloudstream3.CommonActivity.activity
@@ -82,23 +83,21 @@ object SettingsPlayerScreen : SearchableSettings {
                 SoftwareDecoding.HardwareThenSoftware to hwSwLabel,
             )
         }
+        val resources = LocalResources.current
         val config = LocalConfiguration.current
-        val limitTitleEntries = remember(context, config) {
-            val res = context.resources
-            res.getIntArray(R.array.limit_title_pref_values)
-                .zip(res.getStringArray(R.array.limit_title_pref_names))
+        val limitTitleEntries = remember(resources, config) {
+            resources.getIntArray(R.array.limit_title_pref_values)
+                .zip(resources.getStringArray(R.array.limit_title_pref_names))
                 .toMap()
         }
-        val bufferSizeEntries = remember(context, config) {
-            val res = context.resources
-            res.getIntArray(R.array.video_buffer_size_values)
-                .zip(res.getStringArray(R.array.video_buffer_size_names))
+        val bufferSizeEntries = remember(resources, config) {
+            resources.getIntArray(R.array.video_buffer_size_values)
+                .zip(resources.getStringArray(R.array.video_buffer_size_names))
                 .toMap()
         }
-        val bufferLengthEntries = remember(context, config) {
-            val res = context.resources
-            res.getIntArray(R.array.video_buffer_length_values)
-                .zip(res.getStringArray(R.array.video_buffer_length_names))
+        val bufferLengthEntries = remember(resources, config) {
+            resources.getIntArray(R.array.video_buffer_length_values)
+                .zip(resources.getStringArray(R.array.video_buffer_length_names))
                 .toMap()
         }
 

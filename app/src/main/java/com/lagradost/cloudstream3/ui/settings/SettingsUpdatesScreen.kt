@@ -10,7 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import com.lagradost.cloudstream3.BuildConfig
@@ -80,18 +80,16 @@ object SettingsUpdatesScreen : SearchableSettings {
         }
 
         val githubViewModel = MainActivityScreen.githubViewModel()
-        val context = LocalContext.current
+        val resources = LocalResources.current
         val config = LocalConfiguration.current
-        val apkInstallerEntries = remember(context, config) {
-            val res = context.resources
-            res.getIntArray(R.array.apk_installer_values)
-                .zip(res.getStringArray(R.array.apk_installer_pref))
+        val apkInstallerEntries = remember(resources, config) {
+            resources.getIntArray(R.array.apk_installer_values)
+                .zip(resources.getStringArray(R.array.apk_installer_pref))
                 .toMap()
         }
-        val backupFreqEntries = remember(context, config) {
-            val res = context.resources
-            res.getIntArray(R.array.periodic_work_values)
-                .zip(res.getStringArray(R.array.periodic_work_names))
+        val backupFreqEntries = remember(resources, config) {
+            resources.getIntArray(R.array.periodic_work_values)
+                .zip(resources.getStringArray(R.array.periodic_work_names))
                 .toMap()
         }
 
